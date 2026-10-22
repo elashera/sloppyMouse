@@ -1,5 +1,7 @@
 # Validate the second Mac
 
+**For the integrated follow-when-typing trial, continue with [follow-typing.md](follow-typing.md).** The steps below remain isolated hardware diagnostics; passing them does not itself start the follower.
+
 **Goal:** prove that this Mac can observe the Keychron and send the mouse back to the first Mac. This is not yet “change the keyboard and the mouse follows automatically.” That coordination is the next phase.
 
 Known user-confirmed mouse mapping: **first Mac = channel 1; second Mac = channel 2**. Keyboard profile numbers are not known and do not need to match those numbers. Do not change pairing or firmware.

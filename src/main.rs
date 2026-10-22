@@ -2,7 +2,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use hidapi::HidApi;
 use serde_json::json;
-use sloppymouse::{bootstrap, config::Config, inventory, keyboard, logitech};
+use sloppymouse::{agent, agent_config, bootstrap, config::Config, inventory, keyboard, logitech};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -11,7 +11,7 @@ use std::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "Phase 1: local diagnostics only. No networking or automatic switching."
+    about = "Hardware diagnostics and experimental authenticated follow-when-typing. No input forwarding."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -20,6 +20,40 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Generate a NEW random pairing key file; never print or overwrite the secret.
+    PairKey {
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Create a NEW explicit two-host agent configuration; no network or hardware access.
+    AgentInit {
+        #[arg(long)]
+        binding: PathBuf,
+        #[arg(long)]
+        key: PathBuf,
+        #[arg(long)]
+        peer_host: String,
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=3))]
+        local_channel: u8,
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=3))]
+        peer_channel: u8,
+        #[arg(long)]
+        listen: std::net::SocketAddr,
+        #[arg(long)]
+        peer: std::net::SocketAddr,
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Run experimental follow-when-typing; default dry-run never switches hardware.
+    Agent {
+        #[arg(long)]
+        config: PathBuf,
+        /// Allow one guarded mouse switch per fresh authorized request.
+        #[arg(long)]
+        execute: bool,
+        #[arg(long, default_value_t = 3600, value_parser = clap::value_parser!(u64).range(1..=43200))]
+        seconds: u64,
+    },
     /// Create a NEW local Bluetooth binding from explicitly selected devices; no switching.
     BindBluetooth {
         #[arg(long)]
@@ -109,6 +143,50 @@ fn main() {
 }
 fn run() -> Result<()> {
     match Cli::parse().command {
+        Command::PairKey { output: path } => {
+            agent_config::create_key(&path)?;
+            output(
+                json!({"state":"pair_key_created","secret_printed":false,"next":"transfer this file securely to the explicitly paired host; never commit it"}),
+            )
+        }
+        Command::AgentInit {
+            binding,
+            key,
+            peer_host,
+            local_channel,
+            peer_channel,
+            listen,
+            peer,
+            output: path,
+        } => {
+            let binding_path = std::fs::canonicalize(binding)?;
+            agent_config::read_key(&key)?;
+            let key = std::fs::canonicalize(key)?;
+            let binding = Config::load(&binding_path)?;
+            let c = agent_config::AgentConfig {
+                version: 1,
+                binding: binding_path,
+                key,
+                peer_host,
+                local_channel,
+                peer_channel,
+                listen,
+                peer,
+            };
+            c.validate_binding(&binding)?;
+            agent_config::save_private_new(&path, &serde_json::to_vec_pretty(&c)?)?;
+            output(
+                json!({"state":"agent_config_created","network_contacted":false,"hardware_checked":false}),
+            )
+        }
+        Command::Agent {
+            config,
+            execute,
+            seconds,
+        } => {
+            let (c, binding) = agent_config::AgentConfig::load(&config)?;
+            agent::run(&c, &binding, execute, seconds)
+        }
         Command::BindBluetooth {
             keyboard_path,
             mouse_path,

@@ -54,3 +54,11 @@ All events are diagnostic and non-authorizing. Startup and reconnection enter a 
 Exact versions/checksums are in Cargo.lock. No automatic updates or telemetry are performed by the binary. Cargo downloads dependencies during builds; that is not a runtime cloud requirement.
 
 An important checked backend detail: [hidapi 2.6.7 Windows native write implementation](https://docs.rs/crate/hidapi/2.6.7/source/src/windows_native/mod.rs) returns zero for synchronous WriteFile success and can return a padded report length on asynchronous completion. The Windows-only wrapper normalizes these successful conventions while retaining errors and genuinely short nonzero writes. This is tested in isolation, not a claim of Windows hardware validation.
+
+## Experimental Phase 2 dependencies and protocol
+
+[Snow 0.10](https://docs.rs/snow/0.10.0/snow/struct.Builder.html), MIT OR Apache-2.0 (MIT selected), implements [Noise NNpsk0](https://noiseprotocol.org/noise.html): X25519, ChaChaPoly and BLAKE2s with a random 32-byte pair secret. Explicit features select only the required RustCrypto primitives and OS randomness; default `std` enables optional ring in Snow 0.10 and unnecessarily required a MinGW C toolchain for Windows cross-checks, so it is not selected. Snow implements `core::error::Error` without that feature. This is library cryptography, not a custom cipher.
+
+[getrandom 0.3](https://docs.rs/getrandom/0.3.4/getrandom/fn.fill.html), MIT OR Apache-2.0, uses OS randomness for pair secrets and session nonces. Transport adds strict framing/deadlines and encrypted Hello identity validation. Possession of the shared secret authenticates a peer; it is not a certificate-based machine identity. Request/session freshness and physical device ownership are application responsibilities. Dependencies and transitive versions are pinned by Cargo.lock.
+
+The additive macOS adapter uses public IOHIDCheckAccess (IOKit hidsystem/IOHIDLib.h), IOHIDValueGetTimeStamp, mach absolute/continuous clocks, IsSecureEventInputEnabled and CGSessionCopyCurrentDictionary console/login flags. Console/login and secure-input checks do not prove screen-unlocked state. Clean presence changes preserve health epochs while resetting timestamp quarantine; wake/ambiguity changes invalidate them. No raw key data crosses the native signal channel.

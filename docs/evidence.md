@@ -1,4 +1,4 @@
-# Phase 1 evidence ledger
+# Hardware and implementation evidence ledger
 
 **Date:** 2026-10-22. **System actually used:** macOS 26.6.2 (25G83), arm64, Rust/cargo 1.93.1. No Windows host or second Mac was accessed. No SSH session, remote execution or transfer to the second Mac was used for hardware diagnostics. GitHub publication was separately authorized and is recorded below.
 
@@ -51,15 +51,23 @@ The local work branch is `feat/phase1-diagnostics`; the published default branch
 ## Not yet validated
 
 - The mutating `switch --execute` command on real hardware and receiver/Bolt transport.
-- Independent destination-agent arrival evidence and reverse software B → A. Outward A → B pointer operation is user-confirmed; the second Mac has not been accessed by this agent.
+- Independent destination-agent arrival evidence. Both software mouse directions are now user-reported successful; the second Mac has not been accessed by this agent.
 - Independently retained Keychron activity/negative-control traces, second-Mac observation and actual profile-change arrival behavior. The first-Mac typing test is user-reported successful.
 - Suspension/resumption, screen lock/secure desktop, agent restarts, ambiguous serials, duplicate devices, rapid direction changes and corporate access restrictions.
 - Any Windows runtime behavior, permissions, Bluetooth collection selection or Raw Input/hidapi identity correspondence.
 - Keyboard detection, coordination and mouse reconnection latency. No latency target is promised.
-- Phase 2 authenticated peer transport, coordination state machine, duplicates/stale requests, availability and confirmation messages. Phase 3 stress scenarios remain future work.
+- Physical Phase 2 operation and Phase 3 stress scenarios. Authenticated transport, coordination and deterministic guard tests exist, but are not hardware acceptance.
 
 ## Next concrete experiment
 
-Follow [the second-Mac handoff](second-mac.md): bind devices locally, check device-specific keyboard activity, then test mouse **2 → 1** and repeat **1 → 2** with destination observation. This is still Phase 1, not automatic following.
+Follow [the integrated trial](follow-typing.md): check second-Mac observation permissions, establish baseline with both peripherals on Mac 1, change the Keychron to Mac 2 and type, then verify physical mouse arrival and repeat the reverse direction.
 
 Raw local evidence lives under `.local/` and is intentionally not committed. Public evidence here omits unique serials and OS paths.
+
+## Experimental Phase 2 implementation (2026-10-22)
+
+The user requested integrating the application now and testing later. The reverse mouse 2 → 1 success is user-reported; second-Mac keyboard activity remains untested. Corporate-policy interference is a hypothesis, not a diagnosis. No policies or permissions were changed.
+
+Added typed native activity with health epochs, fresh timestamps/quarantine and overflow rejection; Noise pair-secret transport; strict group/device/channel agreement; pure symmetric coordination; private key/config CLI; one-write runtime with source revalidation and destination control confirmation. Tests use pure samples, fake mouse adapters and localhost sockets only. No physical agent or automatic hardware switch has been run during implementation. Full lock behavior, receivers and Windows follower runtime are unsupported/unverified.
+
+Implementation verification results are recorded in the Phase 2 task log. Prior Phase 1 counts above are historical, not the current suite count.

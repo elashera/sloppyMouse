@@ -1,4 +1,6 @@
 //! IOHID callbacks stay on one run loop. No seizure, key code extraction, or injection.
+#[path = "macos_follow.rs"]
+mod follow;
 use super::{Gate, emit};
 use crate::{
     config::Keyboard,
@@ -6,6 +8,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use core_foundation_sys::{base::*, dictionary::*, number::*, runloop::*, string::*};
+pub use follow::{follow_access_allowed, observe_follow};
 use std::{
     collections::HashSet,
     ffi::{CString, c_void},

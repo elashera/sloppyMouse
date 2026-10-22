@@ -5,9 +5,9 @@ Build a local, open-source tool in which the physical Logitech mouse follows the
 ## Scope and current state
 
 - Phase 1 provides Rust CLI diagnostics, local device binding, native keyboard observation and explicit manual mouse switching.
-- Automatic following and authenticated peer coordination are **not implemented**. Do not describe the CLI as an automatic follower.
+- Experimental macOS follow-when-typing and authenticated peer coordination are implemented; physical end-to-end acceptance is still pending. See `docs/follow-typing.md`.
 - The immediate hardware target is Mac ↔ Mac over already-paired Bluetooth profiles. Windows code exists but has only been cross-checked, not run on Windows.
-- The user observed one successful mouse channel 1 → 2 switch from the first Mac. Manual return to 1 was independently probed. The second Mac's observer and software return path still need validation.
+- The user observed one successful mouse channel 1 → 2 switch from the first Mac. Manual return to 1 was independently probed. The user also reports a successful software return 2 → 1. The second Mac observer and integrated following still need validation.
 - Check [docs/evidence.md](docs/evidence.md) before asserting compatibility. Unit tests, compilation, command writes and destination arrival are different evidence.
 
 ## Non-negotiable boundaries
@@ -29,6 +29,7 @@ Build a local, open-source tool in which the physical Logitech mouse follows the
 | `src/hidpp.rs` | Report framing/correlation, injectable `ReportIo`, bounded queries, single-write switching |
 | `src/logitech.rs` | Dynamic HID++ discovery, physical unit/type/channel guards |
 | `src/keyboard/` | Native macOS IOHID and Windows Raw Input observers plus conservative signal gate |
+| `src/follow.rs`, `src/peer.rs`, `src/agent*.rs` | Pure coordination, bounded authenticated transport, explicit pairing and experimental runtime |
 | `tests/` | Hardware-free protocol, configuration, guard, observer and public CLI tests |
 | `docs/research.md` | Primary-source protocol/API/licensing notes |
 
@@ -73,4 +74,5 @@ For behavior changes, reproduce the failure or add a failing deterministic test 
 - Use Conventional Commits; never add AI attribution or `Co-Authored-By` lines.
 - Update the evidence ledger when a real test changes the known compatibility boundary, stating whether it was independently observed or user-reported.
 - Do not access another computer, discover/reuse remote sessions or publish changes without explicit authorization for that destination, operation and authentication method.
-- Before Phase 2, validate both-direction mouse switching and keyboard observation on each host. Then implement explicit authenticated pairing, separate keyboard/mouse ownership, request IDs, duplicate/stale handling, bounded attempts and destination confirmation. No fixed master host.
+- The user explicitly authorized experimental Phase 2 implementation before second-Mac keyboard validation. Preserve that evidence boundary; do not treat implementation as physical acceptance. Diagnose permission failures without assuming corporate policy is the cause. No fixed master host.
+- Run `agent` only with explicit user authorization and manual recovery available. Never run `agent --execute` in automated tests. Native diagnostic events remain non-authorizing; typed follower signals require the coordinator and source revalidation.

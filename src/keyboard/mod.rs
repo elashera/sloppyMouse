@@ -2,7 +2,13 @@
 use crate::config::Keyboard;
 use anyhow::Result;
 use serde::Serialize;
-use std::time::Duration;
+use std::{
+    sync::{Arc, atomic::AtomicBool, mpsc::SyncSender},
+    time::{Duration, Instant},
+};
+
+mod follow;
+pub use follow::FollowGuard;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -86,4 +92,41 @@ pub fn observe(binding: &Keyboard, seconds: u64) -> Result<()> {
     return windows::observe(binding, Duration::from_secs(seconds));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     anyhow::bail!("native observation is implemented only for macOS and Windows");
+}
+
+/// Owned, content-free signals for the experimental follow-when-typing runtime.
+/// An activity signal is physical device activity, never proof of profile intent.
+#[derive(Debug)]
+pub enum NativeSignal {
+    Presence { count: usize, epoch: u64 },
+    Activity { epoch: u64, observed_at: Instant },
+    Discontinuity { epoch: u64 },
+    Unavailable,
+}
+
+/// Checks public permission/session APIs without requesting permission.
+/// A true result is not proof that the screen is unlocked.
+pub fn follow_access_allowed() -> bool {
+    #[cfg(target_os = "macos")]
+    return macos::follow_access_allowed();
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+/// Runs on its owning observer thread; callbacks never block or use the network.
+/// Full/disconnected channels terminate observation rather than losing evidence.
+pub fn observe_follow(
+    binding: &Keyboard,
+    duration: Duration,
+    signals: SyncSender<NativeSignal>,
+    stop: Arc<AtomicBool>,
+) -> Result<()> {
+    binding.selector.validate()?;
+    #[cfg(target_os = "macos")]
+    return macos::observe_follow(binding, duration, signals, stop);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (duration, signals, stop);
+        anyhow::bail!("experimental follow observation is implemented only for macOS")
+    }
 }
