@@ -1,6 +1,6 @@
 # Phase 1 evidence ledger
 
-**Date:** 2026-10-22. **System actually used:** macOS 26.6.2 (25G83), arm64, Rust/cargo 1.93.1. No Windows host or second Mac was accessed. No credentials, SSH sessions, remote execution or file transfer were used.
+**Date:** 2026-10-22. **System actually used:** macOS 26.6.2 (25G83), arm64, Rust/cargo 1.93.1. No Windows host or second Mac was accessed. No SSH session, remote execution or transfer to the second Mac was used for hardware diagnostics. GitHub publication was separately authorized and is recorded below.
 
 ## Observed on real hardware
 
@@ -44,9 +44,9 @@
 
 ## Review and repository state
 
-Initial implementation and checks ran inline, as explicitly requested. The subsequent second-Mac handoff received independent read-only verification in a fresh scratch copy: 19 repository tests, formatting and native Clippy passed; additional scratch guard/file-creation probes and public CLI/help checks passed. No reproducible code blocker was found. This verification did not use real hardware or remote access and is not native-review approval. The early untracked native assessment could not classify the candidate. After explicit product-only staging, native assessment returned `risk: medium`, `review_due: false`, `review_due_reason: under_budget`. No native START, candidate consent, receipt or approval occurred. Independent verification is not a native-review receipt. The user explicitly authorized private GitHub publication through the existing gh session; final remote privacy/head verification is pending.
+Initial implementation and checks ran inline, as explicitly requested. The subsequent second-Mac handoff received independent read-only verification in a fresh scratch copy: 19 repository tests, formatting and native Clippy passed; additional scratch guard/file-creation probes and public CLI/help checks passed. No reproducible code blocker was found. This verification did not use real hardware or remote access and is not native-review approval. The early untracked native assessment could not classify the candidate. After explicit product-only staging, native assessment returned `risk: medium`, `review_due: false`, `review_due_reason: under_budget`. No native START, candidate consent, receipt or approval occurred. Independent verification is not a native-review receipt. The user explicitly authorized private GitHub publication through the existing gh session. GitHub returned owner `elashera`, `private: true`, default branch `main`; the initial remote commit matched local `6daf6c93addbb8f7217815a9d34c7d02e0e6501a`.
 
-Work lives on `feat/phase1-diagnostics`. The pre-existing untracked `.atl/` files are preserved. No push, pull request, deployment, release publication or remote changes. See the task log for local work-unit status.
+The local work branch is `feat/phase1-diagnostics`; the published default branch is `main` in the private [elashera/sloppyMouse](https://github.com/elashera/sloppyMouse) repository. The pre-existing `.atl/` files and private `.local/` bindings are preserved and excluded from Git. No pull request, installer, deployment or second-Mac remote operation was performed. The user explicitly accepted this complete initial repository delivery without a PR.
 
 ## Not yet validated
 

@@ -15,12 +15,12 @@ Branch: feat/phase1-diagnostics. Runner: cargo test. Delivery: exception-ok, use
 - S9: "es mac, prepara este repo con el codigo q haga falta, crea un agents.md con las intruscciones (no las de la prueba) pero para ir tocando cosas en este repo. Crea algun doc de prueba para q lo lea en el otro pc y sepa q probar. Cuando lo tengas pushea en mi github como repo privado" Check: portable local binding, reproducible mouse-only channel test, contributor AGENTS.md separate from second-Mac hardware runbook, no private device data in Git, private GitHub publication only with explicitly authorized authentication.
 
 ## Tasks
-- T1 [S1,S2,S3,S6,S7] inline — implementation and code checks verified; real read-only probe verified — 1→2 physical switch and user-observed arrival verified; reverse software switch and commit pending.
-- T2 [S4,S5,S6] inline — native observers implemented, conservative signal tests pass, macOS baseline observed — activity/negative-control test user-reported successful; profile-change/second-Mac tests, Windows execution and commit pending.
-- T3 [S8] inline — docs and local evidence written and read back — hardware acceptance and commit pending.
+- T1 [S1,S2,S3,S6,S7] inline — delivered in 6daf6c9; implementation/code checks and real read-only probe verified; 1→2 switch user-confirmed; reverse software switch remains hardware-pending.
+- T2 [S4,S5,S6] inline — delivered in 6daf6c9; conservative signal tests pass and macOS baseline observed; activity/negative-control test user-reported successful; profile-change/second-Mac tests and Windows runtime remain pending.
+- T3 [S8] inline — delivered in 6daf6c9; docs/evidence written and read back; remaining hardware acceptance is explicitly listed.
 
-- T4 [S3,S7,S9] inline — implementation and local checks verified; commit/review pending: second-Mac binding and explicit mouse-only source/target CLI; deterministic tests first. One cohesive onboarding unit, no parallel writer reason.
-- T5 [S8,S9] inline — docs written; publication pending: contributor instructions, second-Mac guide, evidence update, privacy scan and private publication. GitHub CLI session explicitly authorized; remote privacy/head verification pending.
+- T4 [S3,S7,S9] inline — delivered in 6daf6c9; implementation/local checks and independent verification passed; native medium/under_budget: second-Mac binding and explicit mouse-only source/target CLI; deterministic tests first. One cohesive onboarding unit, no parallel writer reason.
+- T5 [S8,S9] inline — delivered in 6daf6c9; private GitHub initial publication verified: contributor instructions, second-Mac guide, evidence update, privacy scan and private publication. GitHub CLI session explicitly authorized; private=true and initial remote main=6daf6c9 verified.
 
 ## Log
 - L1 (2026-10-22): User requests first delivery: "Empieza ejecutando la FASE 1, no generando toda la aplicación de golpe." Deliver executable diagnostics, exact commands, supported findings, actual test system, hardware/other-OS gaps and the next concrete test. Full original request is retained by the runtime's Engram user-prompt capture.
@@ -54,3 +54,6 @@ Branch: feat/phase1-diagnostics. Runner: cargo test. Delivery: exception-ok, use
 
 - L24 (2026-10-22): User answered "si" to: "¿Autorizas usar la sesión existente de GitHub CLI (`gh`) para crear `sloppyMouse` privado en tu cuenta y subir esta primera versión completa, sin PR?" This selects exception-ok initial whole-repository delivery and the gh authentication method. Authenticated owner is elashera; repository lookup returned HTTP404. Staged privacy scan passed for all 27 intended product files.
 - L25: Initial implementation work unit includes diagnostics, native adapters, second-Mac setup, tests and docs together because this new repository has no earlier product build. Rollback boundary is the complete initial product commit; .atl/ and .local/ remain untouched. Hardware runtime evidence is in docs/evidence.md; 19 deterministic tests and independent checks passed.
+
+- L26: Product commit 6daf6c93addbb8f7217815a9d34c7d02e0e6501a (`feat: add guarded hardware diagnostics and second-Mac setup`) includes T1–T5 code/tests/docs. Committed native assessment against 4d975af returned medium/under_budget/review_due=false. No native receipt or approval claimed.
+- L27: Created https://github.com/elashera/sloppyMouse with private=true and default main, verified ownership/privacy before push, then pushed the feature-branch HEAD to remote main using HTTPS and only the authorized gh credential helper (SSH disabled for this push). GitHub API verified remote main exactly equals 6daf6c93addbb8f7217815a9d34c7d02e0e6501a. README and second-Mac guide now include the exact private clone command. Publication handoff docs are a separate passive work unit.

@@ -9,6 +9,8 @@ Local, open-source diagnostics for **mouse follows keyboard**. This is not yet a
 Follow **[docs/second-mac.md](docs/second-mac.md)**. It contains fresh-checkout commands, local binding, keyboard checks, and the exact channel **2 → 1** return test. No existing `.local/` configuration is shipped or required.
 
 ```sh
+gh repo clone elashera/sloppyMouse
+cd sloppyMouse
 cargo build --locked --release
 ./target/release/sloppymouse enumerate
 ```

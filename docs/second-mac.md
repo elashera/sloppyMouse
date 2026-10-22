@@ -6,9 +6,11 @@ Known user-confirmed mouse mapping: **first Mac = channel 1; second Mac = channe
 
 ## 1. Build a fresh checkout
 
-Clone the private repository using your own authorized GitHub login, then open its folder. Do not copy `.local/mac.json` from the first Mac.
+Clone [elashera/sloppyMouse](https://github.com/elashera/sloppyMouse) using your own authorized GitHub login, then open its folder. Do not copy `.local/mac.json` from the first Mac.
 
 ```sh
+gh repo clone elashera/sloppyMouse
+cd sloppyMouse
 cargo build --locked --release
 cargo test --locked
 mkdir -p .local
