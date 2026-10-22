@@ -1,0 +1,290 @@
+use anyhow::{Context, Result, bail, ensure};
+use clap::{Parser, Subcommand};
+use hidapi::HidApi;
+use serde_json::json;
+use sloppymouse::{bootstrap, config::Config, inventory, keyboard, logitech};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "Phase 1: local diagnostics only. No networking or automatic switching."
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Create a NEW local Bluetooth binding from explicitly selected devices; no switching.
+    BindBluetooth {
+        #[arg(long)]
+        keyboard_path: String,
+        #[arg(long)]
+        mouse_path: String,
+        #[arg(long)]
+        host: String,
+        #[arg(long, default_value = "escritorio")]
+        group: String,
+        /// Parent directory must exist. Existing files are never overwritten.
+        #[arg(long)]
+        output: PathBuf,
+    },
+    /// Mouse-only test on a confirmed paired channel; no keyboard-profile guess.
+    SwitchChannel {
+        #[arg(long)]
+        config: PathBuf,
+        /// Expected current channel; checked live before any switch.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=3))]
+        from: u8,
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=3))]
+        channel: u8,
+        /// Sends one ChangeHost write; default is read-only dry-run.
+        #[arg(long)]
+        execute: bool,
+    },
+    /// Observe only the bound Bluetooth Keychron; never log keys or trigger a switch.
+    Observe {
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..=3600))]
+        seconds: u64,
+    },
+    /// Enumerate HID interfaces, not paired-device records or proof of activity.
+    Enumerate {
+        #[arg(long)]
+        all: bool,
+    },
+    /// Read-only HID++ capability/identity queries on one explicitly selected path.
+    Probe {
+        #[arg(long)]
+        path: String,
+        /// 255: direct Bluetooth/USB; 1..6: explicitly selected receiver slot.
+        #[arg(long, default_value_t = 255)]
+        device_index: u8,
+        /// 17 (long, default) or 16 (short). Never a fixed feature index.
+        #[arg(long, default_value_t = 17)]
+        report_id: u8,
+    },
+    /// Validate a local binding file without opening hardware.
+    CheckConfig {
+        #[arg(long)]
+        config: PathBuf,
+    },
+    /// Plan a configured mouse switch. Only --execute sends one ChangeHost write.
+    Switch {
+        #[arg(long)]
+        config: PathBuf,
+        #[arg(long)]
+        to: String,
+        /// May disconnect this mouse immediately. Use only an already-paired channel.
+        #[arg(long)]
+        execute: bool,
+    },
+    /// Observe destination control after initial absence, independently of send success.
+    WatchMouse {
+        #[arg(long)]
+        config: PathBuf,
+        /// Expected local mouse channel; cannot contradict a configured mapping.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=3))]
+        channel: Option<u8>,
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..=3600))]
+        seconds: u64,
+    },
+}
+
+fn output(value: impl serde::Serialize) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(&value)?);
+    Ok(())
+}
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("error: {error:#}");
+        std::process::exit(1);
+    }
+}
+fn run() -> Result<()> {
+    match Cli::parse().command {
+        Command::BindBluetooth {
+            keyboard_path,
+            mouse_path,
+            host,
+            group,
+            output: path,
+        } => {
+            ensure!(
+                !path.try_exists()?,
+                "output already exists; choose a new local file"
+            );
+            let api = HidApi::new()?;
+            let devices = inventory::enumerate(&api, true);
+            let (keyboard, mouse) =
+                bootstrap::select_devices(&devices, &keyboard_path, &mouse_path)?;
+            let caps = logitech::probe(&mut logitech::open(&api, mouse, 255, 17)?)?;
+            let config = bootstrap::make_config(&group, &host, keyboard, mouse, &caps)?;
+            bootstrap::save_new(&config, &path)?;
+            output(
+                json!({"state":"local_binding_created", "host":host, "mouse_channel":caps.current_channel,
+                "keyboard_profiles_configured":false, "switch_sent":false,
+                "path_bound":config.keyboard.selector.path.is_some() || config.mouse.selector.path.is_some()}),
+            )
+        }
+        Command::SwitchChannel {
+            config,
+            from,
+            channel,
+            execute,
+        } => {
+            ensure!(
+                from != channel,
+                "source and target must be distinct channels"
+            );
+            let c = Config::load(&config)?;
+            let api = HidApi::new()?;
+            let device = inventory::select(&api, &c.mouse.selector)?;
+            let mut client =
+                logitech::open(&api, &device, c.mouse.device_index, c.mouse.report_id)?;
+            let caps = logitech::probe(&mut client)?;
+            let feature = logitech::authorize_from(&caps, &c.mouse, from, channel)?;
+            let start = Instant::now();
+            if execute && let Err(error) = client.switch_once(feature, channel - 1) {
+                output(
+                    json!({"state":"attempt_outcome_unknown", "arrival_confirmed":false, "automatic_retry":false}),
+                )?;
+                return Err(error.context("switch outcome unknown; check both hosts and use manual recovery; do not blindly retry"));
+            }
+            output(
+                json!({"state":if execute {"command_written_arrival_unconfirmed"} else {"dry_run_no_switch"},
+                "group":c.group,"source_channel":from,"mouse_channel":channel,"resolved_feature_index":feature,
+                "command_write_ms":if execute {Some(start.elapsed().as_millis())} else {None},
+                "arrival_confirmed":false,"automatic_retry":false}),
+            )
+        }
+        Command::Observe { config, seconds } => {
+            keyboard::observe(&Config::load(&config)?.keyboard, seconds)
+        }
+        Command::Enumerate { all } => output(
+            json!({"state":"enumerated_only", "devices": inventory::enumerate(&HidApi::new()?, all)}),
+        ),
+        Command::Probe {
+            path,
+            device_index,
+            report_id,
+        } => {
+            let api = HidApi::new()?;
+            let matches: Vec<_> = inventory::enumerate(&api, true)
+                .into_iter()
+                .filter(|d| d.path == path)
+                .collect();
+            let device = matches
+                .first()
+                .context("path is not currently enumerated; enumerate again")?;
+            // macOS can expose several usage pairs for one OS path; all share one device.
+            ensure!(
+                matches.iter().all(|d| d.vendor_id == device.vendor_id
+                    && d.product_id == device.product_id
+                    && d.serial == device.serial),
+                "ambiguous path identity"
+            );
+            let start = Instant::now();
+            let caps =
+                logitech::probe(&mut logitech::open(&api, device, device_index, report_id)?)?;
+            output(
+                json!({"state":"control_reachable", "interface":device, "capabilities":caps, "probe_ms":start.elapsed().as_millis(), "switch_tested":false}),
+            )
+        }
+        Command::CheckConfig { config } => {
+            let c = Config::load(&config)?;
+            output(
+                json!({"valid":true, "group":c.group, "host":c.local_host, "hardware_checked":false}),
+            )
+        }
+        Command::Switch {
+            config,
+            to,
+            execute,
+        } => {
+            let c = Config::load(&config)?;
+            let target = c.destination(&to)?;
+            let api = HidApi::new()?;
+            let device = inventory::select(&api, &c.mouse.selector)?;
+            let mut client =
+                logitech::open(&api, &device, c.mouse.device_index, c.mouse.report_id)?;
+            let caps = logitech::probe(&mut client)?;
+            let feature = logitech::authorize(&caps, &c.mouse, target.mouse_channel)?;
+            let start = Instant::now();
+            if execute && let Err(error) = client.switch_once(feature, target.mouse_channel - 1) {
+                output(
+                    json!({"state":"attempt_outcome_unknown", "arrival_confirmed":false, "automatic_retry":false}),
+                )?;
+                return Err(error.context("switch write failed; check both hosts and use manual recovery; do not blindly retry"));
+            }
+            output(json!({
+                "state": if execute {"command_written_arrival_unconfirmed"} else {"dry_run_no_switch"},
+                "group":c.group, "destination":to, "mouse_channel":target.mouse_channel,
+                "keyboard_profile":target.keyboard_profile, "resolved_feature_index":feature,
+                "command_write_ms":if execute {Some(start.elapsed().as_millis())} else {None},
+                "arrival_confirmed":false, "automatic_retry":false
+            }))
+        }
+        Command::WatchMouse {
+            config,
+            channel,
+            seconds,
+        } => {
+            let c = Config::load(&config)?;
+            let configured = c.destinations.get(&c.local_host).map(|d| d.mouse_channel);
+            if let (Some(requested), Some(expected)) = (channel, configured) {
+                ensure!(
+                    requested == expected,
+                    "explicit channel conflicts with configured local channel"
+                );
+            }
+            let local_channel = channel.or(configured).context("provide --channel or configure this host's own mouse channel under destinations before observing arrival")?;
+            let start = Instant::now();
+            let mut api = HidApi::new()?;
+            let mut baseline = true;
+            loop {
+                api.refresh_devices()?;
+                let observed = inventory::select(&api, &c.mouse.selector).and_then(|d| {
+                    let mut client =
+                        logitech::open(&api, &d, c.mouse.device_index, c.mouse.report_id)?;
+                    logitech::probe(&mut client)
+                });
+                if let Ok(caps) = observed {
+                    ensure!(
+                        caps.device_kind == 3
+                            && caps.unit_id.eq_ignore_ascii_case(&c.mouse.expected_unit_id),
+                        "mouse identity mismatch at destination"
+                    );
+                    ensure!(
+                        caps.current_channel == Some(local_channel),
+                        "mouse is not on the configured local channel"
+                    );
+                    if baseline {
+                        bail!(
+                            "mouse already controllable at startup; baseline is not a new arrival"
+                        )
+                    }
+                    return output(
+                        json!({"state":"local_control_verified_after_unavailability", "logical_mouse":c.mouse.logical_id, "channel":local_channel, "elapsed_ms":start.elapsed().as_millis(), "request_correlated":false}),
+                    );
+                }
+                if baseline {
+                    eprintln!(
+                        "Baseline: control unavailable. This is not proof of physical absence; waiting for verified local control."
+                    );
+                }
+                baseline = false;
+                if start.elapsed() >= Duration::from_secs(seconds) {
+                    bail!("arrival not confirmed before deadline")
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        }
+    }
+}

@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "group": "escritorio",
+  "local_host": "mac-personal",
+  "keyboard": {
+    "logical_id": "mi-keychron",
+    "selector": {
+      "vendor_id": 13364,
+      "product_id": 3089,
+      "transport": "bluetooth",
+      "usage_page": 1,
+      "usage": 6,
+      "serial": "REPLACE_WITH_THIS_OS_KEYBOARD_SERIAL"
+    }
+  },
+  "mouse": {
+    "logical_id": "mi-mx-master",
+    "selector": {
+      "vendor_id": 1133,
+      "product_id": 45108,
+      "transport": "bluetooth",
+      "usage_page": 1,
+      "usage": 2,
+      "serial": "REPLACE_WITH_THIS_OS_MOUSE_SERIAL"
+    },
+    "device_index": 255,
+    "report_id": 17,
+    "expected_unit_id": "REPLACE_FROM_PROBE"
+  },
+  "destinations": {
+    "mac-personal": { "keyboard_profile": 1, "mouse_channel": 1 },
+    "windows": { "keyboard_profile": 2, "mouse_channel": 3 }
+  }
+}

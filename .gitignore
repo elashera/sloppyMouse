@@ -1,0 +1,5 @@
+/target/
+/.local/
+/.atl/
+*.log
+.DS_Store

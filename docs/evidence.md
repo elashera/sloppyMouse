@@ -1,0 +1,65 @@
+# Phase 1 evidence ledger
+
+**Date:** 2026-10-22. **System actually used:** macOS 26.6.2 (25G83), arm64, Rust/cargo 1.93.1. No Windows host or second Mac was accessed. No credentials, SSH sessions, remote execution or file transfer were used.
+
+## Observed on real hardware
+
+| Check | Observed result | Boundary |
+|---|---|---|
+| Native `hidutil` + IORegistry enumeration | MX Master 3S `046d:b034`; Keychron V1 Ultra 8K `3434:0c11`; both Bluetooth Low Energy. | Confirms OS-advertised model/identifiers and current transport, not retail SKU or receiver compatibility. |
+| Rust CLI enumeration | Both physical devices and their multiple usage collections identified; device-local serial/path retained only in gitignored files. | Enumeration is not profile activation or delivered input. |
+| Read-only mouse `probe` | HID++ **4.5**, mouse kind **3**, OS serial matches queried unit ID, ChangeHost **0x1814 → index 10**, **3** hosts, current channel **1**, advertised BLE model **B034**. | Successful capability/identity queries only; no ChangeHost mutation sent. |
+| Probe duration | Initial debug probe **314 ms**. | This is a multi-query capability probe, **not switch, keyboard-detection or reconnection latency**. |
+| Native keyboard observer | Runs non-exclusively; 8-second and 30-second runs each reported one `baseline_present` for the bound Keychron, with no eligible automatic switch. | No physical typing, native profile transition or built-in keyboard exclusion was exercised. No `activity` event was observed. Silence is not proof of input permission. |
+| Logitech process-name check | No matching running Options/Logitech process found at inspection time. | Not a comprehensive installation audit. The code neither installs nor depends on Logitech software. |
+
+## Subsequent user-assisted hardware tests
+
+- The user confirmed the Keychron activity test, normal local typing and integrated-keyboard negative control behaved as instructed. This is **user-reported**, not an independently retained activity trace. The earlier baseline-only runs above remain baseline-only evidence.
+- The user confirmed both hosts are Macs and mouse channels are first Mac **1**, second Mac **2**. Keyboard profile numbers remain unknown.
+- One isolated local runner reused the guarded Rust library to query the correct mouse, dynamically resolve ChangeHost and send exactly one **1 → 2** command. The user confirmed the mouse worked on the second Mac and manually returned it to 1. A subsequent read-only probe independently confirmed the bound mouse back on channel 1.
+- The write call took **14 ms**, not end-to-end switching latency. Arrival at the second Mac was user-observed, not an independent destination-agent acknowledgement. No retry was sent.
+- The private runner did not become a hidden setup dependency: the supported `switch-channel` command now exposes the same source/target diagnostic without requiring an invented keyboard profile. Its physical mutation is not automatically retested by builds.
+
+## Automated/code checks
+
+- `cargo test --locked`: **19 tests passed** (1 backend unit test, 5 CLI/file tests, 5 control/selection tests, 3 keyboard-gate tests, 2 onboarding tests, 3 protocol tests).
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --all-targets --locked -- -D warnings`: passed.
+- `cargo clippy --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings`: passed. This checks Windows code/types; **no Windows executable was linked or run**.
+- `cargo build --locked --release`: passed on this Mac; the release binary repeated the physical read-only capability probe successfully.
+- Release `switch` dry-run with an explicitly synthetic channel-2 destination: `dry_run_no_switch`, arrival false. This exercises planning only, not a verified host mapping. The real config still has no destinations; an unconfigured Windows target is correctly rejected before hardware access.
+- Protocol test-first observation: two assertion failures before implementation, then three passing tests.
+- Keyboard gate test-first observation: baseline/wake suppression failed before implementation, then passed. A separate test's schema field-count typo was corrected from seven to six; that was a test error, not a production behavior fix.
+- Additional fake-transport and CLI regression tests check dynamic indices, stale reply rejection, single-attempt switching, identity/type/channel guards, distinct keyboard/mouse profile numbers, integrated/other-device exclusion, and rejection without configuration mutation. They are **not physical tests**.
+- The absent Clippy component and the Windows GNU Rust standard-library target were installed for local checks. No daemon, autostart entry, driver, permission setting or Logitech tool was installed.
+
+## Second-Mac handoff checks on the first Mac
+
+- `bind-bluetooth` created a fresh local configuration from currently enumerated device paths and live mouse capabilities; `destinations` remained empty. The new file was mode `0600`; the original local config hash was unchanged.
+- Release `switch-channel --from 1 --channel 2` returned a read-only plan with dynamic feature index 10 and no arrival claim. The wrong expected source (`--from 2`) was rejected. **No mutating switch was sent during this handoff check.**
+- `watch-mouse --channel 1` rejected the already-connected mouse as a baseline, not a new arrival.
+- Four new behaviors had observed runtime RED before implementation (two CLI assertions and two domain tests), then passed. An initial test-fixture compile error and a Clippy `useless_vec` warning were corrected; neither was a hardware failure. Additional file-creation/ambiguity regressions passed.
+- Formatting, native Clippy, Windows cross-target Clippy and native release build passed. Second-Mac runtime remains pending; use [its runbook](second-mac.md).
+
+## Review and repository state
+
+Initial implementation and checks ran inline, as explicitly requested. The subsequent second-Mac handoff received independent read-only verification in a fresh scratch copy: 19 repository tests, formatting and native Clippy passed; additional scratch guard/file-creation probes and public CLI/help checks passed. No reproducible code blocker was found. This verification did not use real hardware or remote access and is not native-review approval. The early untracked native assessment could not classify the candidate. After explicit product-only staging, native assessment returned `risk: medium`, `review_due: false`, `review_due_reason: under_budget`. No native START, candidate consent, receipt or approval occurred. Independent verification is not a native-review receipt. The user explicitly authorized private GitHub publication through the existing gh session; final remote privacy/head verification is pending.
+
+Work lives on `feat/phase1-diagnostics`. The pre-existing untracked `.atl/` files are preserved. No push, pull request, deployment, release publication or remote changes. See the task log for local work-unit status.
+
+## Not yet validated
+
+- The mutating `switch --execute` command on real hardware and receiver/Bolt transport.
+- Independent destination-agent arrival evidence and reverse software B → A. Outward A → B pointer operation is user-confirmed; the second Mac has not been accessed by this agent.
+- Independently retained Keychron activity/negative-control traces, second-Mac observation and actual profile-change arrival behavior. The first-Mac typing test is user-reported successful.
+- Suspension/resumption, screen lock/secure desktop, agent restarts, ambiguous serials, duplicate devices, rapid direction changes and corporate access restrictions.
+- Any Windows runtime behavior, permissions, Bluetooth collection selection or Raw Input/hidapi identity correspondence.
+- Keyboard detection, coordination and mouse reconnection latency. No latency target is promised.
+- Phase 2 authenticated peer transport, coordination state machine, duplicates/stale requests, availability and confirmation messages. Phase 3 stress scenarios remain future work.
+
+## Next concrete experiment
+
+Follow [the second-Mac handoff](second-mac.md): bind devices locally, check device-specific keyboard activity, then test mouse **2 → 1** and repeat **1 → 2** with destination observation. This is still Phase 1, not automatic following.
+
+Raw local evidence lives under `.local/` and is intentionally not committed. Public evidence here omits unique serials and OS paths.
