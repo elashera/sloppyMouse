@@ -36,8 +36,8 @@ unsafe extern "C" {
         callback: Option<DeviceCallback>,
         context: *mut c_void,
     );
-    fn IOHIDDeviceRegisterInputValueCallback(
-        device: Hid,
+    fn IOHIDManagerRegisterInputValueCallback(
+        manager: Hid,
         callback: Option<DeviceCallback>,
         context: *mut c_void,
     );
@@ -128,6 +128,21 @@ unsafe fn identity(device: Hid) -> Option<Device> {
     })
 }
 
+/// Distinguishes a device held exclusively by another process from a permission denial.
+fn open_failure(status: i32) -> String {
+    // IOReturn.h: kIOReturnExclusiveAccess = 0xe00002c5, kIOReturnNotPermitted = 0xe00002e2.
+    let hint = match status as u32 {
+        0xe000_02c5 => {
+            "; exclusive access: another process has seized the keyboard (for example Karabiner-Elements with Modify events enabled for it). Release it in that tool; this is not a permission denial"
+        }
+        0xe000_02e2 => {
+            "; not permitted: check Input Monitoring for the launching app/binary, then restart. Do not bypass corporate policy"
+        }
+        _ => "",
+    };
+    format!("IOHIDManagerOpen failed ({:#x}){hint}", status as u32)
+}
+
 struct State {
     binding: Keyboard,
     devices: HashSet<usize>,
@@ -158,7 +173,6 @@ unsafe extern "C" fn added(context: *mut c_void, result: i32, _: *mut c_void, de
     }
     unsafe {
         CFRetain(device.cast());
-        IOHIDDeviceRegisterInputValueCallback(device, Some(input), context);
     }
     state.presence();
 }
@@ -166,7 +180,6 @@ unsafe extern "C" fn removed(context: *mut c_void, _: i32, _: *mut c_void, devic
     let state = unsafe { &mut *context.cast::<State>() };
     if state.devices.remove(&(device as usize)) {
         unsafe {
-            IOHIDDeviceRegisterInputValueCallback(device, None, ptr::null_mut());
             CFRelease(device.cast());
         }
         state.presence();
@@ -182,13 +195,17 @@ unsafe extern "C" fn input(context: *mut c_void, result: i32, _: *mut c_void, va
         return;
     }
     let device = unsafe { IOHIDElementGetDevice(element) };
+    if !state.devices.contains(&(device as usize)) {
+        return;
+    }
+    if unsafe { IOHIDElementGetUsagePage(element) } != 7 {
+        return;
+    }
+    if unsafe { IOHIDValueGetIntegerValue(value) } == 0 {
+        return;
+    }
     // Check only keyboard page and nonzero activity; never extract the key usage/code.
-    if state.devices.contains(&(device as usize))
-        && unsafe {
-            IOHIDElementGetUsagePage(element) == 7 && IOHIDValueGetIntegerValue(value) != 0
-        }
-        && state.gate.activity(state.now())
-    {
+    if state.gate.activity(state.now()) {
         state.io_failed |= emit(&state.binding, "iohid_value", "activity", state.now()).is_err();
     }
 }
@@ -248,12 +265,10 @@ pub fn observe(binding: &Keyboard, duration: Duration) -> Result<()> {
         IOHIDManagerSetDeviceMatching(manager_ptr, matching.0.cast());
         IOHIDManagerRegisterDeviceMatchingCallback(manager_ptr, Some(added), context);
         IOHIDManagerRegisterDeviceRemovalCallback(manager_ptr, Some(removed), context);
+        IOHIDManagerRegisterInputValueCallback(manager_ptr, Some(input), context);
     }
     let status = unsafe { IOHIDManagerOpen(manager_ptr, 0) };
-    ensure!(
-        status == 0,
-        "IOHIDManagerOpen failed ({status:#x}); check Input Monitoring for the launching app/binary, then restart. Do not bypass corporate policy."
-    );
+    ensure!(status == 0, "{}", open_failure(status));
     let run_loop = unsafe { CFRunLoopGetCurrent() };
     unsafe { IOHIDManagerScheduleWithRunLoop(manager_ptr, run_loop, kCFRunLoopDefaultMode) };
     eprintln!(
@@ -276,8 +291,8 @@ pub fn observe(binding: &Keyboard, duration: Duration) -> Result<()> {
         IOHIDManagerUnscheduleFromRunLoop(manager_ptr, run_loop, kCFRunLoopDefaultMode);
         IOHIDManagerRegisterDeviceMatchingCallback(manager_ptr, None, ptr::null_mut());
         IOHIDManagerRegisterDeviceRemovalCallback(manager_ptr, None, ptr::null_mut());
+        IOHIDManagerRegisterInputValueCallback(manager_ptr, None, ptr::null_mut());
         for device in state.devices.drain() {
-            IOHIDDeviceRegisterInputValueCallback(device as Hid, None, ptr::null_mut());
             CFRelease((device as Hid).cast());
         }
         IOHIDManagerClose(manager_ptr, 0);

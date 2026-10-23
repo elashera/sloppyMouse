@@ -152,7 +152,6 @@ unsafe extern "C" fn follow_added(context: *mut c_void, result: i32, _: *mut c_v
     }
     unsafe {
         CFRetain(device.cast());
-        IOHIDDeviceRegisterInputValueCallback(device, Some(follow_input), context);
     }
     state.changed(absolute, continuous);
 }
@@ -170,7 +169,6 @@ unsafe extern "C" fn follow_removed(
     }
     if state.devices.remove(&(device as usize)) {
         unsafe {
-            IOHIDDeviceRegisterInputValueCallback(device, None, ptr::null_mut());
             CFRelease(device.cast());
         }
         if let Some((absolute, continuous, _)) = sample {
@@ -305,13 +303,14 @@ pub fn observe_follow(
         IOHIDManagerSetDeviceMatching(manager_ptr, matching.0.cast());
         IOHIDManagerRegisterDeviceMatchingCallback(manager_ptr, Some(follow_added), context);
         IOHIDManagerRegisterDeviceRemovalCallback(manager_ptr, Some(follow_removed), context);
+        IOHIDManagerRegisterInputValueCallback(manager_ptr, Some(follow_input), context);
     }
     ensure!(
         follow_access_allowed(),
         "follow observation access is unavailable"
     );
     let status = unsafe { IOHIDManagerOpen(manager_ptr, 0) };
-    ensure!(status == 0, "IOHIDManagerOpen failed ({status:#x})");
+    ensure!(status == 0, "{}", open_failure(status));
     let run_loop = unsafe { CFRunLoopGetCurrent() };
     unsafe { IOHIDManagerScheduleWithRunLoop(manager_ptr, run_loop, kCFRunLoopDefaultMode) };
     while start.elapsed() < duration && !state.unhealthy && !state.stop.load(Ordering::Acquire) {
@@ -333,8 +332,8 @@ pub fn observe_follow(
         IOHIDManagerUnscheduleFromRunLoop(manager_ptr, run_loop, kCFRunLoopDefaultMode);
         IOHIDManagerRegisterDeviceMatchingCallback(manager_ptr, None, ptr::null_mut());
         IOHIDManagerRegisterDeviceRemovalCallback(manager_ptr, None, ptr::null_mut());
+        IOHIDManagerRegisterInputValueCallback(manager_ptr, None, ptr::null_mut());
         for device in state.devices.drain() {
-            IOHIDDeviceRegisterInputValueCallback(device as Hid, None, ptr::null_mut());
             CFRelease((device as Hid).cast());
         }
         IOHIDManagerClose(manager_ptr, 0);
@@ -374,6 +373,20 @@ mod tests {
             ready: true,
             unhealthy: false,
         }
+    }
+
+    #[test]
+    fn open_failure_names_exclusive_access_and_permission_separately() {
+        let exclusive = open_failure(0xe00002c5_u32 as i32);
+        assert!(exclusive.starts_with("IOHIDManagerOpen failed (0xe00002c5)"));
+        assert!(exclusive.contains("exclusive access"));
+        assert!(exclusive.contains("Karabiner"));
+        assert!(!exclusive.contains("Input Monitoring"));
+        let denied = open_failure(0xe00002e2_u32 as i32);
+        assert!(denied.contains("not permitted"));
+        assert!(denied.contains("Input Monitoring"));
+        let other = open_failure(0xe00002bc_u32 as i32);
+        assert!(other.starts_with("IOHIDManagerOpen failed (0xe00002bc)"));
     }
 
     #[test]

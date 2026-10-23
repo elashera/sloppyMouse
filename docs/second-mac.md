@@ -58,6 +58,7 @@ If the output file exists, inspect it rather than deleting it automatically; use
 - Type with the integrated keyboard: it must not produce Keychron activity. Avoid touching the Keychron during this negative control.
 - Record baseline/arrival/activity separately. `baseline_present` or `appeared` is **not** intentional profile-switch detection. All current events are non-authorizing and cannot move the mouse.
 - If there is no activity, check the normal macOS **Privacy & Security → Input Monitoring** permission for the launching terminal/application and restart it if necessary. Do not disable security controls. Silence alone does not prove permission or inactivity.
+- `IOHIDManagerOpen failed (0xe00002c5)` means another process holds the keyboard exclusively, not a permission problem. Karabiner-Elements does this when "Modify events" is enabled for the Keychron: disable it for that device or quit Karabiner during the trial.
 
 Repeat with native Bluetooth profile changes between the two Macs while the destination observer is running. Record whether it sees arrival, only first physical activity, or neither. If only activity is reliable, the future mode is “follow when typing,” not immediate shortcut detection. Startup, incidental reconnect and sleep/wake must not be treated as intentional switches.
 

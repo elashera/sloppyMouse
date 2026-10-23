@@ -60,6 +60,8 @@ The local work branch is `feat/phase1-diagnostics`; the published default branch
 
 ## Next concrete experiment
 
+The detailed second-Mac configuration, callback trace, code changes, checks and the resolved Karabiner-Elements exclusive-access blocker (`0xe00002c5`) are recorded in [the Keychron diagnostic report](second-mac-keychron-diagnostic.md). Post-quarantine Keychron `activity` was independently observed on the second Mac.
+
 Follow [the integrated trial](follow-typing.md): check second-Mac observation permissions, establish baseline with both peripherals on Mac 1, change the Keychron to Mac 2 and type, then verify physical mouse arrival and repeat the reverse direction.
 
 Raw local evidence lives under `.local/` and is intentionally not committed. Public evidence here omits unique serials and OS paths.

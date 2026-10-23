@@ -80,6 +80,7 @@ Stop with Ctrl-C. Without `--execute`, the same flow is a dry-run: `dry_run` is 
 | Observation | Safe next action |
 |---|---|
 | Permission/session error | Check the supported macOS permission UI with your administrator if managed; do not bypass restrictions. Diagnostics alone do not prove the new permission gate passes. |
+| `IOHIDManagerOpen failed (0xe00002c5)` | Another process has seized the keyboard (for example Karabiner-Elements with "Modify events" enabled for it). Release it there; this is not a permission denial. |
 | `peer_unavailable` | Check both agents, numeric addresses, port and authorized firewall rule. Startup allows at most eight connection attempts, not mouse retries. |
 | Auth/configuration mismatch | Check the same key, group/logical IDs/unit, reciprocal host/channel mapping and matching dry-run/execute flags. |
 | No `baseline_ready` | Put both peripherals on one Mac, wait three seconds and type there. The other Mac must report the bound keyboard absent. Missing/ambiguous observations are not activation. |
