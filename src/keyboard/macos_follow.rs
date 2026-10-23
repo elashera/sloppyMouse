@@ -318,14 +318,20 @@ pub fn observe_follow(
             break;
         }
         unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, 0) };
-        if state.safety_sample().is_none() {
+        let Some((absolute, _, observed_at)) = state.safety_sample() else {
             break;
-        }
+        };
         if !state.ready {
             // Drain initial matching callbacks before reporting baseline count.
-            // In particular, do not fabricate a startup absent->present edge.
+            // Initial presence is a connection token, not a fabricated key press.
             state.ready = true;
             state.presence();
+        }
+        if state.guard.stable_presence(absolute) {
+            state.send(NativeSignal::StablePresence {
+                epoch: state.guard.epoch(),
+                observed_at,
+            });
         }
     }
     unsafe {

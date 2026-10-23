@@ -108,3 +108,24 @@ fn clean_departure_and_arrival_preserve_health_epoch_but_reset_quarantine() {
     assert!(guard.sample(ms(4700), ms(4800)));
     assert!(guard.epoch() > recovered_epoch);
 }
+
+#[test]
+fn stable_connection_does_not_need_typing_but_requires_settling() {
+    let mut guard = FollowGuard::new(ms(0), ms(0));
+    guard.presence(1, ms(100), ms(100));
+    assert!(!guard.stable_presence(ms(2099)));
+    guard.sample(ms(1100), ms(1100));
+    guard.sample(ms(2100), ms(2100));
+    assert!(guard.stable_presence(ms(2100)));
+    guard.presence(0, ms(2200), ms(2200));
+    assert!(!guard.stable_presence(ms(2200)));
+    guard.presence(1, ms(2300), ms(2300));
+    assert!(!guard.stable_presence(ms(2300)));
+    guard.sample(ms(3300), ms(3300));
+    guard.sample(ms(4300), ms(4300));
+    assert!(guard.stable_presence(ms(4300)));
+    guard.sample(ms(4400), ms(4500));
+    assert!(!guard.stable_presence(ms(4400)), "wake restarts settling");
+    guard.presence(2, ms(4500), ms(4600));
+    assert!(!guard.stable_presence(ms(9000)));
+}

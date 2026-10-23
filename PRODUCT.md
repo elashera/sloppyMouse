@@ -5,7 +5,7 @@
 Native macOS menu-bar utility. Windows UI is explicitly deferred.
 
 ## Product Purpose
-sloppyMouse makes a physical Logitech mouse follow the computer selected by a Keychron keyboard, using destination typing as the positive signal.
+sloppyMouse makes a physical Logitech mouse follow the computer selected by a Keychron keyboard, using the bound keyboard's stable destination connection as the positive signal, without requiring typing. Reconnection intentionally counts.
 
 ## Users and Operating Context
 An ordinary logged-in user switching between two already-paired Macs. The user confirmed a menu-bar app to see status and enable or disable the existing follower.

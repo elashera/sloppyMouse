@@ -11,7 +11,8 @@ fn agent_help_explains_mode_and_default_no_switch() {
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(
-        text.contains("follow-when-typing")
+        text.contains("follow-on-connection")
+            && text.contains("no typing required")
             && text.contains("--execute")
             && text.contains("dry-run")
     );

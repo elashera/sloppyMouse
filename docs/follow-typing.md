@@ -1,6 +1,8 @@
-# Try the mouse following the Keychron
+# Follow the Keychron connection
 
-**Experimental, Mac ↔ Mac, Bluetooth only.** Change the Keychron's native profile, wait two seconds, then type on the destination. The source agent sends one physical mouse channel change; the destination probes the mouse before confirming arrival. This is **follow when typing**, not immediate shortcut detection or input forwarding. One supervised two-Mac trial has passed in both directions (see [evidence.md](evidence.md)); robustness scenarios remain untested.
+**Experimental, Mac ↔ Mac, Bluetooth only.** The Logitech follows the Mac where the bound Keychron connects, including reconnection. **No typing is required.** The keyboard connection must settle for about two seconds; then the source sends at most one physical mouse-channel change and the destination verifies arrival. This is connection following, not shortcut interception or input forwarding.
+
+**Update both Macs.** This version uses peer protocol 2 and rejects the previous typing-based version. Existing configuration and pairing files stay unchanged. Earlier physical success applies to typing-based mode; connection-following hardware acceptance is still pending. If the mouse and keyboard start on different Macs, enabling both updated agents may bring the mouse to the keyboard after settling.
 
 ## 1. Prepare both Macs
 
@@ -61,17 +63,17 @@ Both agents have the same ownership logic. Lexical host-ID order only chooses wh
 
 ## 4. Run the actual experiment
 
-Keep both original manual switches and a built-in trackpad available. Put both peripherals on the **first Mac** initially. Start this command on **both Macs**, close together in time:
+Keep both original manual switches and a built-in trackpad available. For the first trial, put both peripherals on the **first Mac** initially. Start this command on **both Macs**, close together in time:
 
 ```sh
 "$BIN" agent --config .local/agent.json --execute --seconds 3600
 ```
 
-1. Wait for `peer_authenticated` on both. Wait three seconds, then type a little with the Keychron on the first Mac until **both logs show `baseline_ready`**. No mouse change should occur.
-2. Use the Keychron's original Bluetooth combination to select the second Mac. Wait two seconds, then type a few characters into a harmless local text field there. Keep typing briefly until the request is observed; early quarantined input still reaches the local application but cannot trigger the agent.
+1. Wait for `peer_authenticated` and `baseline_ready` on both. `baseline_ready` identifies the verified mouse owner; it does not require typing. With both peripherals on the same Mac, no mouse change is needed.
+2. Use the Keychron's original Bluetooth combination to select the second Mac. Do not type. Wait for its connection to settle (about two seconds, plus Bluetooth/coordination latency).
 3. Expect `follow_requested` on the second Mac, `switch_attempt` on the first, and `mouse_arrival_confirmed` with `locally_verified: true` on the second. Verify the pointer actually works there.
-4. Change the Keychron back to the first Mac, wait two seconds, then type there. Expect the reverse path and physical pointer operation.
-5. Type using the built-in laptop keyboard: it must not initiate a request. Do not save the typed content in test records.
+4. Change the Keychron back to the first Mac without typing. Expect the reverse path and physical pointer operation.
+5. Reconnect the Keychron to a Mac: that connection is also a valid destination. Activity from the built-in keyboard alone must not initiate a request.
 
 Stop with Ctrl-C. Without `--execute`, the same flow is a dry-run: `dry_run` is reported and **the mouse must stay put**. Both peers must use the same execution mode. After a dry-run, restore both peripherals to one host and restart both agents for a clean real trial.
 
@@ -83,8 +85,8 @@ Stop with Ctrl-C. Without `--execute`, the same flow is a dry-run: `dry_run` is 
 | `IOHIDManagerOpen failed (0xe00002c5)` | Another process has seized the keyboard (for example Karabiner-Elements with "Modify events" enabled for it). Release it there; this is not a permission denial. |
 | `peer_unavailable` | Check both agents, numeric addresses, port and authorized firewall rule. Startup allows at most eight connection attempts, not mouse retries. |
 | Auth/configuration mismatch | Check the same key, group/logical IDs/unit, reciprocal host/channel mapping and matching dry-run/execute flags. |
-| No `baseline_ready` | Put both peripherals on one Mac, wait three seconds and type there. The other Mac must report the bound keyboard absent. Missing/ambiguous observations are not activation. |
-| `evidence_reset`, timeout, link/observer failure | Restore both peripherals manually, stop/restart both agents, establish baseline again. No pending switch is resumed across reconnect. |
+| No `baseline_ready` | Check that exactly one Mac can verify control of the bound mouse. Missing/ambiguous observations do not authorize a switch. |
+| `evidence_reset`, timeout, link/observer failure | Restore both peripherals manually, stop/restart both agents, establish baseline again. The same connection is not retried after an uncertain/failed attempt; an actual keyboard reconnect creates a new request opportunity. |
 | `written` or `unknown`, no arrival | Do not resend blindly. Inspect both hosts and recover with the mouse's original Easy-Switch button. A write/disconnect is not arrival. |
 
 A slow probe (>1s), slow peer exchange (>1s), process gap/clock divergence, duplicate device identity or overflow fails closed. These are conservative safety cutoffs, not measured performance promises. On active connection loss the process exits; recovery is explicit rather than unattended reconnect. This limitation is intentional for this experimental version.
@@ -94,11 +96,11 @@ A slow probe (>1s), slow peer exchange (>1s), process gap/clock divergence, dupl
 Keep results in `.local/`, without key contents, typed text, serials or raw device paths:
 
 - Mac versions, transport, direction, physical pointer success, and whether input remained local.
-- `activity_to_request_ms`: accepted observer event to request. It does **not** measure the time from the native profile shortcut.
+- `presence_confirmation_age_ms`: age of the most recent settled-presence heartbeat when requesting. It is **not** connection-to-switch latency.
 - `peer_exchange_ms` and `request_to_attempt_ms`: local-clock coordination observations.
 - `prepare_and_write_ms`: source revalidation plus command call, **not** pure write latency.
 - `request_to_arrival_ms` and `attempt_observed_to_arrival_ms`: destination-observed intervals, **not** synchronized cross-machine measurements or a pure Bluetooth reconnection latency.
 
 Pure keyboard switch-detection and radio reconnection latency require external/manual markers and further hardware measurement. Do not claim these logs measure them directly. Arrival is request-correlated fresh control of the bound unit/channel, not proof that the request caused the physical change (a concurrent manual switch is observationally indistinguishable).
 
-Next tests after both directions succeed: no movement on startup/restart, reconnect without typing, sleep/wake, network loss, destination off and fast reversals. These remain hardware acceptance work, not passed tests.
+Next hardware tests: both directions without typing, unchanged startup when co-located, split-startup reconciliation, reconnect without typing, sleep/wake, network loss, destination off and fast reversals. These remain hardware acceptance work, not passed tests.

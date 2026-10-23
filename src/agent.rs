@@ -100,8 +100,8 @@ pub struct Hello {
 impl Hello {
     pub fn validate_peer(&self, p: &Self) -> Result<()> {
         ensure!(
-            p.version == 1
-                && self.version == 1
+            p.version == 2
+                && self.version == 2
                 && p.host == self.peer
                 && p.peer == self.host
                 && p.group == self.group
@@ -111,7 +111,7 @@ impl Hello {
                 && p.channel == self.peer_channel
                 && p.peer_channel == self.channel
                 && p.execute == self.execute,
-            "authenticated peer configuration mismatch (group, identity, channels or execution mode)"
+            "authenticated peer mismatch: update both Macs to connection-following protocol 2; check group, identity, channels and execution mode"
         );
         ensure!(
             p.session.len() == 32
@@ -134,6 +134,8 @@ struct Frame {
 struct Observed {
     snapshot: Snapshot,
     last_activity: Option<Instant>,
+    last_presence: Option<Instant>,
+    last_count: Option<usize>,
 }
 impl Observed {
     fn drain(&mut self, rx: &Receiver<NativeSignal>) -> Result<()> {
@@ -144,9 +146,11 @@ impl Observed {
                         self.snapshot.count = None;
                         self.last_activity = None;
                     }
-                    if self.snapshot.count == Some(0) && count == 1 {
-                        self.snapshot.arrival += 1;
+                    if count == 1 && (self.last_count == Some(0) || self.snapshot.arrival == 0) {
+                        self.snapshot.arrival = self.snapshot.arrival.saturating_add(1);
                     }
+                    self.last_count = Some(count);
+                    self.last_presence = None;
                     self.snapshot.epoch = epoch;
                     self.snapshot.count = Some(u8::try_from(count).unwrap_or(255));
                 }
@@ -156,10 +160,16 @@ impl Observed {
                         self.last_activity = Some(observed_at);
                     }
                 }
+                Ok(NativeSignal::StablePresence { epoch, observed_at }) => {
+                    if epoch == self.snapshot.epoch && self.snapshot.count == Some(1) {
+                        self.last_presence = Some(observed_at);
+                    }
+                }
                 Ok(NativeSignal::Discontinuity { epoch }) => {
                     self.snapshot.epoch = epoch;
                     self.snapshot.count = None;
                     self.last_activity = None;
+                    self.last_presence = None;
                 }
                 Ok(NativeSignal::Unavailable) | Err(TryRecvError::Disconnected) => {
                     self.snapshot.count = None;
@@ -168,6 +178,9 @@ impl Observed {
                 Err(TryRecvError::Empty) => break,
             }
         }
+        self.snapshot.presence_age_ms = self
+            .last_presence
+            .map(|t| t.elapsed().as_millis().min(u128::from(u64::MAX)) as u64);
         self.snapshot.activity_age_ms = self
             .last_activity
             .map(|t| t.elapsed().as_millis().min(u128::from(u64::MAX)) as u64);
@@ -199,7 +212,7 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
     let started = Instant::now();
     let duration = Duration::from_secs(seconds);
     event(
-        json!({"event":"agent_start","mode":"follow_when_typing","execute":execute,"host":binding.local_host,"requires_fresh_baseline":true}),
+        json!({"event":"agent_start","mode":"follow_on_connection","execute":execute,"host":binding.local_host,"requires_fresh_baseline":true}),
     )?;
     // Connection attempts, not switch retries. Every new link starts with no owner.
     for attempt in 1..=8 {
@@ -218,7 +231,7 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
             }
         };
         let hello = Hello {
-            version: 1,
+            version: 2,
             session: random_id()?,
             group: binding.group.clone(),
             host: binding.local_host.clone(),
@@ -233,7 +246,7 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
         let remote: Hello = serde_json::from_slice(&link.exchange(&serde_json::to_vec(&hello)?)?)?;
         hello.validate_peer(&remote)?;
         event(
-            json!({"event":"peer_authenticated","mode":"follow_when_typing","next":"type on the host with both peripherals to establish baseline"}),
+            json!({"event":"peer_authenticated","mode":"follow_on_connection","next":"wait for stable keyboard connection; no typing required"}),
         )?;
         let (tx, rx) = mpsc::sync_channel(64);
         let stop = Arc::new(AtomicBool::new(false));
@@ -350,6 +363,9 @@ fn run_link(
                 "request does not belong to this authenticated session"
             );
         }
+        if let Some(age) = incoming.snapshot.presence_age_ms.as_mut() {
+            *age = age.saturating_add(roundtrip.as_millis() as u64);
+        }
         if let Some(age) = incoming.snapshot.activity_age_ms.as_mut() {
             *age = age.saturating_add(roundtrip.as_millis() as u64);
         }
@@ -363,7 +379,7 @@ fn run_link(
             attempt_seen_at = None;
             event(
                 json!({"event":"follow_requested","group":binding.group,"destination":binding.local_host,
-    "request_id":core.control().request.as_ref().map(|r|&r.id),"activity_to_request_ms":observed.snapshot.activity_age_ms,"peer_exchange_ms":roundtrip.as_millis()}),
+    "request_id":core.control().request.as_ref().map(|r|&r.id),"presence_confirmation_age_ms":observed.snapshot.presence_age_ms,"peer_exchange_ms":roundtrip.as_millis()}),
             )?;
         }
         if incoming.control.attempt.is_some() && requested_at.is_some() && attempt_seen_at.is_none()
@@ -377,14 +393,14 @@ fn run_link(
             match action {
                 Action::Baseline(owner) => {
                     event(
-                        json!({"event":"baseline_ready","owner":hosts[owner],"next":"switch keyboard profile, wait two seconds, then type on destination"}),
+                        json!({"event":"baseline_ready","owner":hosts[owner],"next":"switch keyboard profile; following begins after connection settles"}),
                     )?;
                 }
                 Action::Switch(request) => {
                     let before = Instant::now();
                     let expected_epoch = samples[local].epoch;
-                    let peer_remaining = crate::follow::ACTIVITY_TTL_MS
-                        .saturating_sub(samples[1 - local].activity_age_ms.unwrap_or(u64::MAX));
+                    let peer_remaining = crate::follow::PRESENCE_TTL_MS
+                        .saturating_sub(samples[1 - local].presence_age_ms.unwrap_or(u64::MAX));
                     let outcome = execute_guarded(&mut mouse, execute, &mut || {
                         observed.drain(rx)?;
                         ensure!(
@@ -398,7 +414,7 @@ fn run_link(
                         );
                         ensure!(
                             before.elapsed().as_millis() <= u128::from(peer_remaining),
-                            "destination activity expired while probing"
+                            "destination presence expired while probing"
                         );
                         ensure!(keyboard::follow_access_allowed(), "source session unsafe");
                         let api = HidApi::new()?;
@@ -426,7 +442,7 @@ fn run_link(
                 }
                 Action::Reset => {
                     event(
-                        json!({"event":"evidence_reset","next":"restore both peripherals to one host and type to establish a fresh baseline"}),
+                        json!({"event":"evidence_reset","next":"restore peripherals manually if needed; reconnect keyboard to request again"}),
                     )?;
                     requested_at = None;
                     attempt_seen_at = None;
@@ -436,4 +452,49 @@ fn run_link(
         thread::sleep(Duration::from_millis(100));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod presence_tests {
+    use super::*;
+
+    #[test]
+    fn initial_connection_heartbeat_discontinuity_and_reconnect_tokens() {
+        let (tx, rx) = mpsc::channel();
+        let mut state = Observed::default();
+        tx.send(NativeSignal::Presence { count: 1, epoch: 1 })
+            .unwrap();
+        state.drain(&rx).unwrap();
+        assert_eq!(state.snapshot.arrival, 1);
+        assert_eq!(state.snapshot.presence_age_ms, None);
+        for _ in 0..3 {
+            tx.send(NativeSignal::StablePresence {
+                epoch: 1,
+                observed_at: Instant::now(),
+            })
+            .unwrap();
+            state.drain(&rx).unwrap();
+            assert_eq!(state.snapshot.arrival, 1);
+            assert!(state.snapshot.presence_age_ms.is_some());
+        }
+        tx.send(NativeSignal::Discontinuity { epoch: 2 }).unwrap();
+        tx.send(NativeSignal::StablePresence {
+            epoch: 1,
+            observed_at: Instant::now(),
+        })
+        .unwrap();
+        state.drain(&rx).unwrap();
+        assert_eq!(state.snapshot.presence_age_ms, None);
+        tx.send(NativeSignal::Presence { count: 1, epoch: 2 })
+            .unwrap();
+        state.drain(&rx).unwrap();
+        assert_eq!(state.snapshot.arrival, 1, "wake is not a new connection");
+        tx.send(NativeSignal::Presence { count: 0, epoch: 2 })
+            .unwrap();
+        tx.send(NativeSignal::Presence { count: 1, epoch: 2 })
+            .unwrap();
+        state.drain(&rx).unwrap();
+        assert_eq!(state.snapshot.arrival, 2);
+        assert_eq!(state.snapshot.presence_age_ms, None);
+    }
 }

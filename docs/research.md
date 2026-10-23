@@ -1,5 +1,9 @@
 # Technical findings and boundaries
 
+## Connection-following policy update
+
+The user now explicitly accepts connection/reconnection as the destination signal; human profile-switch intent is not required. Peer protocol 2 uses native stable-presence confirmations after the existing two-second quarantine, with fresh authenticated peer evidence and a single attempt per connection. Initial split peripherals can reconcile without typing. Both Macs must update; older typing-mode success does not validate this new physical behavior. Historical research below describes the original policy where noted.
+
 ## What is supported by evidence
 
 The local device reports **MX Master 3S**, VID/PID **046d:b034**, via Bluetooth Low Energy. On this Mac, the non-exclusive control interface answers HID++ 4.5 and advertises ChangeHost at runtime index 10, three hosts and current channel 1. The runtime index is an observation, **never a constant in the implementation**. This identifies the HID model/transport, not the retail SKU, receiver bundle, or compatibility of another MX Master generation.

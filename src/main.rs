@@ -11,7 +11,7 @@ use std::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "Hardware diagnostics and experimental authenticated follow-when-typing. No input forwarding."
+    about = "Hardware diagnostics and experimental authenticated follow-on-connection (no typing required). No input forwarding."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -44,7 +44,7 @@ enum Command {
         #[arg(long)]
         output: PathBuf,
     },
-    /// Run experimental follow-when-typing; default dry-run never switches hardware.
+    /// Run experimental follow-on-connection (no typing required); default dry-run never switches hardware.
     Agent {
         #[arg(long)]
         config: PathBuf,

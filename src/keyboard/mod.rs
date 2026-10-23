@@ -100,6 +100,7 @@ pub fn observe(binding: &Keyboard, seconds: u64) -> Result<()> {
 pub enum NativeSignal {
     Presence { count: usize, epoch: u64 },
     Activity { epoch: u64, observed_at: Instant },
+    StablePresence { epoch: u64, observed_at: Instant },
     Discontinuity { epoch: u64 },
     Unavailable,
 }

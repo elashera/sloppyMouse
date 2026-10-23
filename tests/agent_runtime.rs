@@ -83,7 +83,7 @@ fn runtime_rejects_sleep_clock_divergence_and_long_gaps() {
 fn authenticated_hello_still_requires_group_identity_and_channel_agreement() {
     use sloppymouse::agent::Hello;
     let a = Hello {
-        version: 1,
+        version: 2,
         session: "a".repeat(32),
         group: "desk".into(),
         host: "a".into(),
@@ -96,7 +96,7 @@ fn authenticated_hello_still_requires_group_identity_and_channel_agreement() {
         execute: false,
     };
     let mut b = Hello {
-        version: 1,
+        version: 2,
         session: "b".repeat(32),
         group: "desk".into(),
         host: "b".into(),
@@ -109,6 +109,12 @@ fn authenticated_hello_still_requires_group_identity_and_channel_agreement() {
         execute: false,
     };
     assert!(a.validate_peer(&b).is_ok());
+    b.version = 1;
+    assert!(
+        a.validate_peer(&b).is_err(),
+        "old typing peer must not join connection mode"
+    );
+    b.version = 2;
     b.group = "other".into();
     assert!(a.validate_peer(&b).is_err());
     b.group = "desk".into();

@@ -4,6 +4,7 @@ fn sample(count: u8, mouse: bool) -> Snapshot {
         epoch: 1,
         count: Some(count),
         mouse,
+        presence_age_ms: Some(0),
         ..Snapshot::default()
     }
 }

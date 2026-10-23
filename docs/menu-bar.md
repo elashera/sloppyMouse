@@ -1,6 +1,6 @@
 # macOS menu bar
 
-The native app controls the existing Rust follower. Windows UI is not implemented.
+The native app controls the connection-following Rust agent: connect the Keychron to a Mac and the mouse follows after about two seconds of settling, without typing. Both Macs need protocol 2; rebuild both agents/apps after updating, keeping local configuration files. Windows UI is not implemented.
 
 ## Which file do I choose?
 
@@ -30,7 +30,7 @@ The local build is ad-hoc signed, not notarized or a distribution installer. It 
 1. Open the mouse icon in the menu bar. The app always opens **Disabled**.
 2. Choose this Mac's existing `.local/agent.json` with **Choose Agent Configuration…**. Hidden files are visible in the chooser. Only its path is remembered; no configuration or secrets are copied or changed. Relative binding/key paths remain relative to that JSON file, not the app.
 3. Stop terminal agents manually first. Keep a trackpad and the physical mouse switch available. **Enable Following…** asks for confirmation before starting the bundled agent with `--execute`. Start the other Mac too; existing startup retries remain bounded.
-4. Connected means authenticated, **not** ready. Place both peripherals on one Mac and type there to establish the baseline. Follow the [two-Mac procedure](follow-typing.md).
+4. Connected means authenticated, **not** ready. The baseline identifies the mouse owner. A stable keyboard connection selects the destination without typing. Follow the [two-Mac procedure](follow-typing.md).
 5. **Disable Following** terminates only this app's child. The app shows stopping until exit is observed. **Quit sloppyMouse** also waits for its child to stop.
 
 A transfer attempt is not arrival: the menu only reports verified arrival for a `mouse_arrival_confirmed` event with `locally_verified: true`. Unknown events cannot establish readiness. The app never stores raw events, key values, or raw error logs.

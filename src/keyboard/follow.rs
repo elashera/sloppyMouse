@@ -87,6 +87,11 @@ impl FollowGuard {
         true
     }
 
+    /// A connection is eligible only after the existing settling quarantine.
+    pub fn stable_presence(&self, absolute: Duration) -> bool {
+        self.count == 1 && absolute >= self.quiet_until
+    }
+
     /// `timestamp` is the OS input timestamp, not callback delivery time.
     pub fn activity(&mut self, timestamp: Duration, absolute: Duration) -> bool {
         if self.count != 1

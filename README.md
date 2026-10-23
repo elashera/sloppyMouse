@@ -1,6 +1,6 @@
 # sloppyMouse
 
-Local hardware switching: the Logitech mouse follows the Keychron, without Logitech software or input forwarding. **Experimental Mac ↔ Mac follow-when-typing is implemented; physical end-to-end acceptance is pending.** Mouse switching in both directions is user-reported successful; the second Mac keyboard observer and possible corporate permission block are still unverified.
+Local hardware switching: the Logitech mouse follows the Mac where the Keychron connects, without typing, Logitech software or input forwarding. **Experimental Mac ↔ Mac connection-following is implemented; this new mode still needs physical acceptance.** Both Macs must run peer protocol 2; the older typing-based mode is incompatible. Existing pairing/configuration files are unchanged.
 
 **To try automatic following, use [docs/follow-typing.md](docs/follow-typing.md).** It covers explicit pairing, both Mac commands, the real test and manual recovery. An optional [native macOS menu-bar app](docs/menu-bar.md) provides status and explicit on/off control. No Windows GUI, cloud, telemetry, firmware changes or network KVM.
 
@@ -23,7 +23,7 @@ Use `bind-bluetooth` with explicitly selected paths from this computer to create
 |---|---|
 | `pair-key --output FILE` | Creates a random private pairing key, never prints or overwrites it. |
 | `agent-init --help` | Explicit local bindings, peer addresses and independent mouse-channel mapping. No hardware/network action. |
-| `agent --config FILE [--execute] [--seconds 3600]` | Experimental authenticated follow-when-typing on macOS. Default dry-run; both peers must agree. |
+| `agent --config FILE [--execute] [--seconds 3600]` | Experimental authenticated follow-on-connection on macOS. Default dry-run; both peers must agree. |
 | `enumerate [--all]` | Lists currently enumerated HID interfaces and OS-local identities. No hardware writes. Several usage collections can share a physical device/path. |
 | `probe --path PATH [--device-index 255] [--report-id 17]` | Sends only read/query HID++ requests, checking protocol, device name/type/unit ID, advertised transports and dynamic ChangeHost capabilities. |
 | `bind-bluetooth --keyboard-path PATH --mouse-path PATH --host NAME --output FILE` | Read-only Bluetooth discovery and a NEW local binding; refuses overwrite and does not guess keyboard profiles. |

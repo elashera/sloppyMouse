@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
-pub const ACTIVITY_TTL_MS: u64 = 2_000;
+pub const PRESENCE_TTL_MS: u64 = 2_000;
 pub const TRANSITION_TTL_MS: u64 = 10_000;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -13,6 +13,8 @@ pub struct Snapshot {
     pub arrival: u64,
     pub activity: u64,
     pub activity_age_ms: Option<u64>,
+    /// Age of native confirmation after connection settling; not key activity.
+    pub presence_age_ms: Option<u64>,
     /// A fresh unit/type/channel-verified control probe, not enumeration.
     pub mouse: bool,
 }
@@ -71,6 +73,7 @@ pub struct Core {
     epochs: Option<[u64; 2]>,
     pending: Option<Pending>,
     consumed: VecDeque<String>,
+    consumed_connections: [Option<u64>; 2],
     output: Control,
 }
 impl Core {
@@ -87,6 +90,7 @@ impl Core {
             epochs: None,
             pending: None,
             consumed: VecDeque::new(),
+            consumed_connections: [None; 2],
             output: Control::default(),
         }
     }
@@ -104,14 +108,13 @@ impl Core {
         self.epochs = Some([s[0].epoch, s[1].epoch]);
     }
     fn fresh(s: &Snapshot) -> bool {
-        s.activity_age_ms.is_some_and(|age| age <= ACTIVITY_TTL_MS)
+        s.presence_age_ms.is_some_and(|age| age <= PRESENCE_TTL_MS)
     }
     fn transition(&self, s: &[Snapshot; 2], target: usize) -> bool {
         self.owner == Some(1 - target)
             && s[target].count == Some(1)
             && s[1 - target].count == Some(0)
-            && s[target].arrival > self.baseline[target].arrival
-            && s[target].activity > self.baseline[target].activity
+            && self.consumed_connections[target].is_none_or(|used| s[target].arrival > used)
             && Self::fresh(&s[target])
     }
     fn remember(&mut self, id: String) {
@@ -148,6 +151,8 @@ impl Core {
             if now.saturating_sub(p.since) > TRANSITION_TTL_MS
                 || s[target].count != Some(1)
                 || s[1 - target].count != Some(0)
+                || s[target].arrival != p.request.arrival
+                || !Self::fresh(&s[target])
             {
                 self.reset(s);
                 return vec![Action::Reset];
@@ -187,13 +192,7 @@ impl Core {
         }
         if self.owner.is_none() {
             for i in 0..2 {
-                if s[i].count == Some(1)
-                    && s[1 - i].count == Some(0)
-                    && s[i].mouse
-                    && !s[1 - i].mouse
-                    && s[i].activity > self.baseline[i].activity
-                    && Self::fresh(&s[i])
-                {
+                if s[i].mouse && !s[1 - i].mouse {
                     self.owner = Some(i);
                     self.baseline = s.clone();
                     self.output = Control::default();
@@ -208,6 +207,7 @@ impl Core {
         }
         // Destination creates the request. The source never acts on disappearance alone.
         if self.transition(s, self.local) && s[1 - self.local].mouse && !s[self.local].mouse {
+            self.consumed_connections[self.local] = Some(s[self.local].arrival);
             self.next_id += 1;
             let r = Request {
                 id: format!("{}:{}", self.session, self.next_id),
@@ -235,14 +235,11 @@ impl Core {
                 && r.destination == self.hosts[target]
                 && r.epoch == s[target].epoch
                 && r.arrival == s[target].arrival
-                // Continued typing may advance the snapshot after this request was created.
-                // It must still refer to activity newer than the armed baseline.
-                && r.activity > self.baseline[target].activity
-                && r.activity <= s[target].activity
                 && self.transition(s, target)
                 && s[self.local].mouse
                 && !s[target].mouse
             {
+                self.consumed_connections[target] = Some(r.arrival);
                 self.remember(r.id.clone());
                 self.output = Control::default();
                 self.pending = Some(Pending {

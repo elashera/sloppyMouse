@@ -6,6 +6,7 @@ fn snap(keys: u8, mouse: bool) -> Snapshot {
         arrival: 0,
         activity: 0,
         activity_age_ms: None,
+        presence_age_ms: Some(0),
         mouse,
     }
 }
@@ -19,10 +20,8 @@ fn core(local: usize) -> Core {
 }
 fn armed(local: usize) -> (Core, [Snapshot; 2]) {
     let mut c = core(local);
-    let mut s = [snap(1, true), snap(0, false)];
+    let s = [snap(1, true), snap(0, false)];
     c.step(0, &s, &Control::default());
-    s[0].activity = 1;
-    s[0].activity_age_ms = Some(0);
     assert!(
         c.step(10, &s, &Control::default())
             .iter()
@@ -31,7 +30,7 @@ fn armed(local: usize) -> (Core, [Snapshot; 2]) {
     (c, s)
 }
 #[test]
-fn startup_reconnection_and_disappearance_never_switch() {
+fn disappearance_and_unrequested_presence_never_switch() {
     let (mut c, mut s) = armed(0);
     s[0].count = Some(0);
     assert!(c.step(20, &s, &Control::default()).is_empty());
@@ -55,8 +54,6 @@ fn one_request_one_write_and_independent_arrival_in_both_directions() {
     s[0].count = Some(0);
     s[1].count = Some(1);
     s[1].arrival = 1;
-    s[1].activity = 1;
-    s[1].activity_age_ms = Some(0);
     b.step(30, &s, &Control::default());
     let request = b.control();
     let actions = a.step(40, &s, &request);
@@ -81,7 +78,6 @@ fn one_request_one_write_and_independent_arrival_in_both_directions() {
     s[1].count = Some(0);
     s[0].count = Some(1);
     s[0].arrival = 1;
-    s[0].activity = 2;
     a.step(80, &s, &b.control());
     assert!(
         b.step(90, &s, &a.control())
@@ -90,17 +86,17 @@ fn one_request_one_write_and_independent_arrival_in_both_directions() {
     );
 }
 #[test]
-fn stale_activity_wrong_destination_duplicates_and_timeout_fail_closed() {
+fn stale_presence_wrong_destination_duplicates_and_timeout_fail_closed() {
     let (mut a, mut s) = armed(0);
     let (mut b, _) = armed(1);
     s[0].count = Some(0);
     s[1].count = Some(1);
     s[1].arrival = 1;
     s[1].activity = 1;
-    s[1].activity_age_ms = Some(5000);
+    s[1].presence_age_ms = Some(5000);
     b.step(30, &s, &Control::default());
     assert!(b.control().request.is_none());
-    s[1].activity_age_ms = Some(0);
+    s[1].presence_age_ms = Some(0);
     b.step(40, &s, &Control::default());
     let mut bad = b.control();
     bad.request.as_mut().unwrap().destination = "outsider".into();

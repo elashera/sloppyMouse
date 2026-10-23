@@ -93,3 +93,7 @@ Implementation verification results are recorded in the Phase 2 task log. Prior 
 - Independent review found a continued-typing liveness race; the retained regression failed before the fix and passed afterward. A separate bounded recheck passed the six follow tests plus baseline/future-activity rejection. Existing public diagnostic command outputs matched the previous commit in the verifier comparisons.
 - Implementation commit: `62a5f08b35fdfa90eb13018cdf870b6171d845e4`. The user explicitly requested commit/push and declined only the additional native review for this candidate. This is not a native-review approval; the global review preference was not changed.
 - No integrated agent was run against physical hardware, no pairing key was transferred to the second Mac, and no user permissions or corporate policies were changed. Use [follow-typing.md](follow-typing.md) for explicit pairing/configuration and the actual two-Mac trial.
+
+## Connection-following update (2026-10-23)
+
+User authorized following the bound Keychron connection/reconnection without typing. Peer protocol 2 implements this policy; both Macs must update. Hardware-free regression tests cover no-typing transfers, initial split peripherals, reconnect, stale/ambiguous presence and no retry on the same failed connection. Physical connection-following acceptance is **pending**; earlier typing-based trials do not establish it.
