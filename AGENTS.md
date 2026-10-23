@@ -14,10 +14,12 @@ Build a local, open-source tool in which the physical Logitech mouse follows the
 
 - No Logitech software/services, firmware changes, accounts, cloud, telemetry or network KVM.
 - Never intercept and forward keyboard contents, pointer movement or clicks. Observe device-specific activity without recording key values or consuming local input.
-- No clipboard, file sharing, screen-edge switching, GUI, auto-start installer or remote-control feature in this scope.
+- No clipboard, file sharing, screen-edge switching, auto-start installer or remote-control feature in this scope.
 - Preserve the original physical switching and pairing mechanisms. Never re-pair devices as a side effect of a diagnostic.
 - Run in an ordinary logged-in user session. Do not bypass TCC, secure desktops, corporate policies or firewalls.
 - A future switch request must originate from a positive destination signal, never keyboard disappearance alone. Enumeration, startup, wake and reconnect are not proof of intentional profile selection.
+
+The native macOS menu-bar wrapper in `macos/` is now in scope. It opens disabled, controls only its owned child, and does not alter the Rust protocol. Windows UI remains deferred.
 
 ## Code map
 

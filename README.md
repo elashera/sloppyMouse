@@ -2,7 +2,7 @@
 
 Local hardware switching: the Logitech mouse follows the Keychron, without Logitech software or input forwarding. **Experimental Mac ↔ Mac follow-when-typing is implemented; physical end-to-end acceptance is pending.** Mouse switching in both directions is user-reported successful; the second Mac keyboard observer and possible corporate permission block are still unverified.
 
-**To try automatic following, use [docs/follow-typing.md](docs/follow-typing.md).** It covers explicit pairing, both Mac commands, the real test and manual recovery. No GUI, cloud, telemetry, firmware changes or network KVM.
+**To try automatic following, use [docs/follow-typing.md](docs/follow-typing.md).** It covers explicit pairing, both Mac commands, the real test and manual recovery. An optional [native macOS menu-bar app](docs/menu-bar.md) provides status and explicit on/off control. No Windows GUI, cloud, telemetry, firmware changes or network KVM.
 
 ## Start on the second Mac
 

@@ -1,0 +1,60 @@
+import XCTest
+@testable import MenuBarCore
+
+final class AgentTests: XCTestCase {
+    func testStatusRequiresArrivalNotWrite() {
+        var status = AgentStatus()
+        XCTAssertEqual(status.text, "Disabled")
+        status.consume(Data("{\"event\":\"peer_auth".utf8))
+        XCTAssertEqual(status.text, "Disabled")
+        status.consume(Data("enticated\"}\n".utf8))
+        XCTAssertEqual(status.text, "Connected · waiting for baseline")
+        status.consume(Data("{\"event\":\"baseline_ready\"}\n".utf8))
+        XCTAssertEqual(status.text, "Following enabled")
+        status.consume(Data("{\"event\":\"switch_attempt\",\"outcome\":\"Written\"}\n".utf8))
+        XCTAssertEqual(status.text, "Transfer pending · arrival unconfirmed")
+        status.consume(Data("{\"event\":\"mouse_arrival_confirmed\",\"locally_verified\":false}\n".utf8))
+        XCTAssertNotEqual(status.text, "Following · arrival verified")
+        status.consume(Data("{\"event\":\"mouse_arrival_confirmed\",\"locally_verified\":true}\n".utf8))
+        XCTAssertEqual(status.text, "Following · arrival verified")
+        status.consume(Data("{\"event\":\"evidence_reset\"}\n".utf8))
+        XCTAssertEqual(status.text, "Recovery required · restore peripherals")
+    }
+
+    func testMalformedAndOversizedOutputFailsClosed() {
+        var status = AgentStatus()
+        status.consume(Data("not-json\n".utf8))
+        XCTAssertTrue(status.invalid)
+        status = AgentStatus()
+        status.consume(Data(repeating: 65, count: 65_537))
+        XCTAssertTrue(status.invalid)
+    }
+
+    func testOwnedProcessLifecycleAndArguments() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let executable = directory.appendingPathComponent("fake agent")
+        try Data("#!/bin/sh\nprintf '%s\\n' '{\"event\":\"peer_authenticated\"}'\nexec /bin/sleep 30\n".utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let config = directory.appendingPathComponent("agent config.json")
+        let controller = AgentController(executable: executable)
+        XCTAssertFalse(controller.active)
+        XCTAssertEqual(controller.arguments(config: config), ["agent", "--config", config.path, "--seconds", "43200", "--execute"])
+        try controller.start(config: config)
+        defer { controller.stop() }
+        XCTAssertTrue(controller.active)
+        XCTAssertThrowsError(try controller.start(config: config))
+        controller.stop()
+        XCTAssertTrue(controller.active, "Stopping is not stopped until exit is observed")
+        let deadline = Date().addingTimeInterval(3)
+        while controller.active && Date() < deadline {
+            controller.poll()
+            Thread.sleep(forTimeInterval: 0.01)
+        }
+        XCTAssertFalse(controller.active)
+        XCTAssertEqual(controller.status.text, "Disabled")
+        controller.poll()
+        XCTAssertFalse(controller.active, "No automatic restart")
+    }
+}
