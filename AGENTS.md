@@ -5,9 +5,9 @@ Build a local, open-source tool in which the physical Logitech mouse follows the
 ## Scope and current state
 
 - Phase 1 provides Rust CLI diagnostics, local device binding, native keyboard observation and explicit manual mouse switching.
-- Experimental macOS follow-when-typing and authenticated peer coordination are implemented; physical end-to-end acceptance is still pending. See `docs/follow-typing.md`.
+- Experimental macOS follow-when-typing and authenticated peer coordination are implemented; one supervised two-Mac trial passed in both directions (2026-10-23); robustness acceptance (sleep/wake, reconnect, network loss, fast reversals) is still pending. See `docs/follow-typing.md` and `docs/evidence.md`.
 - The immediate hardware target is Mac ↔ Mac over already-paired Bluetooth profiles. Windows code exists but has only been cross-checked, not run on Windows.
-- The user observed one successful mouse channel 1 → 2 switch from the first Mac. Manual return to 1 was independently probed. The user also reports a successful software return 2 → 1. The second Mac observer and integrated following still need validation.
+- The user observed one successful mouse channel 1 → 2 switch from the first Mac. Manual return to 1 was independently probed. The user also reports a successful software return 2 → 1. The second-Mac observer works when Karabiner-Elements does not seize the Keychron (`0xe00002c5` is exclusive access, not a permission denial).
 - Check [docs/evidence.md](docs/evidence.md) before asserting compatibility. Unit tests, compilation, command writes and destination arrival are different evidence.
 
 ## Non-negotiable boundaries

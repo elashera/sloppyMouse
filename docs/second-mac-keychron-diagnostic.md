@@ -122,7 +122,6 @@ Not yet confirmed:
 
 ## Next verification
 
-1. Keep Karabiner-Elements from seizing the Keychron during trials.
-2. Run both agents with explicit user supervision and manual mouse recovery available; confirm `follow_requested`, one switch attempt, destination arrival, and physical pointer operation in both directions.
+The integrated trial has since passed in both directions; see the "First integrated two-Mac trial" section of [evidence.md](evidence.md). Remaining: built-in-keyboard negative control during a run, sleep/wake, reconnect without typing, network loss and fast reversals.
 
-Until that passes, the callback fix has hardware evidence for observation only, not completed two-Mac acceptance.
+The callback fix has hardware evidence for observation and for one supervised follow in each direction, not full robustness acceptance.

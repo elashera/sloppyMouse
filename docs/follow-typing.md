@@ -1,6 +1,6 @@
 # Try the mouse following the Keychron
 
-**Experimental, Mac ↔ Mac, Bluetooth only.** Change the Keychron's native profile, wait two seconds, then type on the destination. The source agent sends one physical mouse channel change; the destination probes the mouse before confirming arrival. This is **follow when typing**, not immediate shortcut detection or input forwarding. Two-Mac automatic operation has not yet been physically validated.
+**Experimental, Mac ↔ Mac, Bluetooth only.** Change the Keychron's native profile, wait two seconds, then type on the destination. The source agent sends one physical mouse channel change; the destination probes the mouse before confirming arrival. This is **follow when typing**, not immediate shortcut detection or input forwarding. One supervised two-Mac trial has passed in both directions (see [evidence.md](evidence.md)); robustness scenarios remain untested.
 
 ## 1. Prepare both Macs
 

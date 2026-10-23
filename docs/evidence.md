@@ -48,15 +48,28 @@ Initial implementation and checks ran inline, as explicitly requested. The subse
 
 The local work branch is `feat/phase1-diagnostics`; the published default branch is `main` in the private [elashera/sloppyMouse](https://github.com/elashera/sloppyMouse) repository. The pre-existing `.atl/` files and private `.local/` bindings are preserved and excluded from Git. No pull request, installer, deployment or second-Mac remote operation was performed. The user explicitly accepted this complete initial repository delivery without a PR.
 
+## First integrated two-Mac trial (2026-10-23)
+
+Both agents ran with `--execute` under user supervision, Karabiner-Elements not seizing the Keychron. Retained second-Mac log: `.local/agent-run.log` (not committed).
+
+| Step | Second-Mac observation |
+|---|---|
+| Startup | `peer_authenticated`, then `baseline_ready` with owner `mac-personal`; no mouse movement. |
+| Keychron to second Mac, typing | `follow_requested` (`activity_to_request_ms` 276, `peer_exchange_ms` 190); `source_attempt_observed` (`request_to_attempt_ms` 674); `mouse_arrival_confirmed` with `locally_verified: true` (`request_to_arrival_ms` 1946). User confirmed physical pointer operation. |
+| Keychron back to first Mac, typing | Local `switch_attempt` `outcome: written`, `automatic_retry: false`, `prepare_and_write_ms` 209; peer-reported `mouse_arrival_confirmed` for `mac-personal`. User confirmed physical pointer operation on the first Mac. |
+| Whole run | Exactly one request per direction; no spurious `follow_requested`. |
+
+Both directions of follow-when-typing are therefore observed end to end on real hardware: the second-Mac agent log is independent evidence, while first-Mac logs and pointer operation are user-reported. Timings come from unsynchronized local clocks and exclude the keyboard's own profile-switch time; they are single observations, not latency guarantees. The user reported "everything works"; an explicit built-in-keyboard negative control during this run is not separately evidenced. Sleep/wake, reconnect without typing, network loss and fast reversals remain untested.
+
 ## Not yet validated
 
 - The mutating `switch --execute` command on real hardware and receiver/Bolt transport.
-- Independent destination-agent arrival evidence. Both software mouse directions are now user-reported successful; the second Mac has not been accessed by this agent.
+- Independent destination-agent arrival evidence for the first Mac: the second-Mac arrival is now locally verified in a retained log (see the integrated trial above), but first-Mac arrival is peer-reported only.
 - Independently retained Keychron activity/negative-control traces, second-Mac observation and actual profile-change arrival behavior. The first-Mac typing test is user-reported successful.
 - Suspension/resumption, screen lock/secure desktop, agent restarts, ambiguous serials, duplicate devices, rapid direction changes and corporate access restrictions.
 - Any Windows runtime behavior, permissions, Bluetooth collection selection or Raw Input/hidapi identity correspondence.
 - Keyboard detection, coordination and mouse reconnection latency. No latency target is promised.
-- Physical Phase 2 operation and Phase 3 stress scenarios. Authenticated transport, coordination and deterministic guard tests exist, but are not hardware acceptance.
+- Phase 2 robustness and Phase 3 stress scenarios. Both directions passed one supervised trial; authenticated transport, coordination and deterministic guard tests exist, but one trial is not full hardware acceptance.
 
 ## Next concrete experiment
 
