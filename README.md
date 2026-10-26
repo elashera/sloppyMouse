@@ -1,8 +1,14 @@
 # sloppyMouse
 
-Local hardware switching: the Logitech mouse follows the Mac where the Keychron connects, without typing, Logitech software or input forwarding. **Experimental Mac ↔ Mac connection-following is implemented; this new mode still needs physical acceptance.** Both Macs must run peer protocol 2; the older typing-based mode is incompatible. Existing pairing/configuration files are unchanged.
+Local hardware switching: the Logitech mouse follows the Mac where the Keychron connects, without typing, Logitech software or input forwarding. **Experimental Mac ↔ Mac connection-following is implemented and user-reported working; independent and robustness acceptance remain pending.** Both Macs must run peer protocol 2; the older typing-based mode is incompatible. Existing pairing/configuration files are unchanged.
 
-**To try automatic following, use [docs/follow-typing.md](docs/follow-typing.md).** It covers explicit pairing, both Mac commands, the real test and manual recovery. An optional [native macOS menu-bar app](docs/menu-bar.md) provides status and explicit on/off control. No Windows GUI, cloud, telemetry, firmware changes or network KVM.
+## Start here
+
+- **Already configured:** use the [macOS menu-bar app](docs/menu-bar.md), enabling and confirming on both Macs.
+- **First setup:** use [persistent code pairing](docs/pairing.md) in the app with each Mac's own local binding; no key file transfer. [Manual CLI setup](docs/follow-connection.md) remains available. The new pairing implementation still needs executed validation.
+- **Troubleshooting or contributing:** see the [documentation index](docs/README.md), [verified/pending evidence](docs/evidence.md) and [contributor instructions](AGENTS.md).
+
+No Windows GUI, cloud, telemetry, firmware changes or network KVM.
 
 ## Start on the second Mac
 
@@ -21,6 +27,7 @@ Use `bind-bluetooth` with explicitly selected paths from this computer to create
 
 | Command | Effect |
 |---|---|
+| `pair-ui --store DIRECTORY` | App helper for one explicit code-pairing/profile operation via private stdin; no hardware switching. |
 | `pair-key --output FILE` | Creates a random private pairing key, never prints or overwrites it. |
 | `agent-init --help` | Explicit local bindings, peer addresses and independent mouse-channel mapping. No hardware/network action. |
 | `agent --config FILE [--execute] [--seconds 3600]` | Experimental authenticated follow-on-connection on macOS. Default dry-run; both peers must agree. |
@@ -53,10 +60,10 @@ On Windows, use a native Rust toolchain and `cargo build --locked`, then `target
 - `config` / `inventory`: local selectors, logical association, explicit destinations, separate keyboard profiles and mouse channels.
 - `hidpp` / `logitech`: shared protocol with an injectable report transport, live identity/capability verification and single-attempt switching.
 - `keyboard`: shared conservative event gate; IOHID callbacks on macOS, Raw Input **headers only** on Windows.
-- `follow`: conservative pure coordinator; positive destination activity, separate mouse/keyboard state, bounded transition, consumed requests and independent arrival.
+- `follow`: conservative pure coordinator; positive settled destination presence, separate mouse/keyboard state, bounded transition, consumed requests and independent arrival.
 - `peer`: pair-secret authenticated/encrypted bounded TCP; explicit endpoint and no discovery.
 - `agent` / `agent_config`: user-session runtime, private pairing, fresh source guards and manual recovery. No daemon registration, autostart installer or privileged service.
 
-Observed activity means **input from this device**, not intentional profile switching. Initial discovery, arrival, disappearance, wake and reconnection never authorize a switch. Every diagnostic `observe` event still says `automatic_switch_eligible: false`. The agent uses a separate typed signal and authorization path. Two-second quarantine and one-event-per-second coalescing are conservative diagnostic policies, **not a claimed switch-detection latency**. The experimental mode is explicitly named “follow when typing” / “seguir al empezar a escribir”.
+Every diagnostic `observe` event remains `automatic_switch_eligible: false`; neither raw enumeration nor keyboard disappearance alone authorizes a switch. The agent uses separate settled-presence signals, fresh authenticated peer evidence and source revalidation. Connection/reconnection intentionally counts, including initial split peripherals, without inferring profile intent or requiring typing. Two-second settling and diagnostic activity coalescing are conservative policies, **not an end-to-end latency guarantee**.
 
 [Protocol, dependencies and licenses](docs/research.md) · [Hardware test steps](docs/hardware-tests.md) · [Verified vs pending](docs/evidence.md)

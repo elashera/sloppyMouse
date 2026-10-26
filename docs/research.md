@@ -2,7 +2,7 @@
 
 ## Connection-following policy update
 
-The user now explicitly accepts connection/reconnection as the destination signal; human profile-switch intent is not required. Peer protocol 2 uses native stable-presence confirmations after the existing two-second quarantine, with fresh authenticated peer evidence and a single attempt per connection. Initial split peripherals can reconcile without typing. Both Macs must update; older typing-mode success does not validate this new physical behavior. Historical research below describes the original policy where noted.
+The user now explicitly accepts connection/reconnection as the destination signal; human profile-switch intent is not required. Peer protocol 2 uses native stable-presence confirmations after the existing two-second quarantine, with fresh authenticated peer evidence and a single attempt per connection. Initial split peripherals can reconcile without typing. Both Macs must update; older typing-mode success does not validate this new physical behavior. See [the evidence ledger](evidence.md) for current user-reported success and remaining physical acceptance; protocol facts below are distinct from hardware coverage.
 
 ## What is supported by evidence
 
@@ -44,7 +44,7 @@ Direct Bluetooth uses device address 255. A USB receiver uses an explicitly sele
 
 [Keychron's original manual](https://www.keychron.com/pages/keychron-v1-ultra-8k-user-manual) describes native device switching. There is no evidence here that its shortcut is delivered to the OS. This implementation does not try to intercept it, infer profiles from key contents, or use firmware customization.
 
-All events are diagnostic and non-authorizing. Startup and reconnection enter a two-second quarantine; activity is coalesced to at most one event/second. Clock/power discontinuities also quarantine activity, but these heuristics are **not** a reliable intentional-profile-change detector. Even input after the quarantine does not distinguish a profile change from an incidental reconnect; consequently automatic switching remains disabled. Phase 2 must add verified destination evidence plus peer state; otherwise it must stay inactive or explicitly offer “follow when typing” under a validated conservative policy.
+All `observe` events are diagnostic and non-authorizing. Startup and reconnection enter a two-second quarantine; diagnostic activity is coalesced to at most one event/second. Clock/power discontinuities also quarantine activity, but these heuristics are **not** a reliable intentional-profile-change detector. The implemented follower does not need to infer intent: its separate settled-presence signal and authenticated coordinator deliberately accept connection/reconnection. Raw enumeration, disappearance and diagnostic activity alone cannot authorize switching.
 
 ## Dependency decisions
 
@@ -53,16 +53,25 @@ All events are diagnostic and non-authorizing. Startup and reconnection enter a 
 | `hidapi` 2.6.7 (MIT; bundled C HIDAPI separately licensed) | Small cross-platform control/enumeration API. macOS uses `macos-shared-device` to avoid seizure. Windows uses `windows-native` to permit Rust cross-checking without a Windows C compiler. Transport and report-access differences still require hardware tests. |
 | `core-foundation-sys` 0.8.7 (MIT/Apache-2.0) + system IOKit | Minimal macOS FFI instead of a GUI framework. Explicit ownership/callback lifetime management is a review risk. |
 | `windows-sys` 0.61.2 (MIT/Apache-2.0) | Direct documented Raw Input API; no low-level global key hook or input-forwarding dependency. |
-| `clap`, `serde`, `serde_json`, `anyhow` (MIT/Apache-2.0) | CLI validation, explicit JSON configuration/events and contextual errors. No async runtime, network stack, cryptography or discovery dependencies before Phase 2. |
+| `clap`, `serde`, `serde_json`, `anyhow` (MIT/Apache-2.0) | CLI validation, explicit JSON configuration/events and contextual errors. No async runtime or discovery dependency; the follower uses standard-library TCP and the cryptographic dependencies described below. |
 
 Exact versions/checksums are in Cargo.lock. No automatic updates or telemetry are performed by the binary. Cargo downloads dependencies during builds; that is not a runtime cloud requirement.
 
 An important checked backend detail: [hidapi 2.6.7 Windows native write implementation](https://docs.rs/crate/hidapi/2.6.7/source/src/windows_native/mod.rs) returns zero for synchronous WriteFile success and can return a padded report length on asynchronous completion. The Windows-only wrapper normalizes these successful conventions while retaining errors and genuinely short nonzero writes. This is tested in isolation, not a claim of Windows hardware validation.
 
-## Experimental Phase 2 dependencies and protocol
+## Authenticated follower dependencies and protocol
 
 [Snow 0.10](https://docs.rs/snow/0.10.0/snow/struct.Builder.html), MIT OR Apache-2.0 (MIT selected), implements [Noise NNpsk0](https://noiseprotocol.org/noise.html): X25519, ChaChaPoly and BLAKE2s with a random 32-byte pair secret. Explicit features select only the required RustCrypto primitives and OS randomness; default `std` enables optional ring in Snow 0.10 and unnecessarily required a MinGW C toolchain for Windows cross-checks, so it is not selected. Snow implements `core::error::Error` without that feature. This is library cryptography, not a custom cipher.
 
 [getrandom 0.3](https://docs.rs/getrandom/0.3.4/getrandom/fn.fill.html), MIT OR Apache-2.0, uses OS randomness for pair secrets and session nonces. Transport adds strict framing/deadlines and encrypted Hello identity validation. Possession of the shared secret authenticates a peer; it is not a certificate-based machine identity. Request/session freshness and physical device ownership are application responsibilities. Dependencies and transitive versions are pinned by Cargo.lock.
 
 The additive macOS adapter uses public IOHIDCheckAccess (IOKit hidsystem/IOHIDLib.h), IOHIDValueGetTimeStamp, mach absolute/continuous clocks, IsSecureEventInputEnabled and CGSessionCopyCurrentDictionary console/login flags. Console/login and secure-input checks do not prove screen-unlocked state. Clean presence changes preserve health epochs while resetting timestamp quarantine; wake/ambiguity changes invalidate them. No raw key data crosses the native signal channel.
+
+
+## Persistent code pairing (execution acceptance pending)
+
+The native pairing helper uses [opaque-ke 4.0.1](https://docs.rs/opaque-ke/4.0.1/opaque_ke/) (MIT OR Apache-2.0) with Ristretto255/TripleDH, SHA-512 and Argon2id. This adds password-authenticated exchange and associated cryptographic dependencies instead of treating a short code as the follower's high-entropy Noise PSK. HKDF-SHA256 separates the resulting pairing-channel key; the durable follower credential is freshly random. Existing follower protocol and manual key setup remain unchanged.
+
+[Upstream's audit statement](https://github.com/facebook/opaque-ke#audit) refers to an older audited release with subsequent fixes, not an audit of 4.0.1 or this integration. The smaller `spake2` alternative was not selected because upstream retains audit/timing caveats; that is not a finding of an exploitable bug. The cost of OPAQUE is more dependencies and password-processing work, in exchange for an established PAKE implementation rather than custom cryptography. Exact versions/checksums are locked.
+
+Native Bonjour discovery uses system APIs and provides untrusted candidate endpoints only. It introduces no cloud service, account or remote administration. Private app-support profiles avoid dependence on manual file transfer or on the app bundle's lifetime. See [the pairing guide](pairing.md) for persistence, cancellation and partial-commit limits.

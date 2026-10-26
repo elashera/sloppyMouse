@@ -10,5 +10,12 @@
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Discover the Mac you explicitly pair with and reconnect to your saved peer on the local network.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_sloppypair._tcp.</string>
+        <string>_sloppymouse._tcp.</string>
+    </array>
 </dict>
 </plist>

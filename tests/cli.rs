@@ -76,6 +76,33 @@ fn config_validation_and_cli_arguments_are_hardware_free() {
 }
 
 #[test]
+fn configuration_size_boundary_preserves_output_and_file_contents() {
+    let dir = Temp::new();
+    let path = dir.0.join("binding.json");
+    for size in [65536, 65537] {
+        let mut bytes = serde_json::to_vec(&config()).unwrap();
+        bytes.resize(size, b' ');
+        fs::write(&path, &bytes).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_sloppymouse"))
+            .args(["check-config", "--config"])
+            .arg(&path)
+            .output()
+            .unwrap();
+        if size == 65536 {
+            assert_eq!(out.status.code(), Some(0));
+            assert!(out.stderr.is_empty());
+            let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(value["hardware_checked"], false);
+        } else {
+            assert_eq!(out.status.code(), Some(1));
+            assert!(out.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("configuration exceeds 64 KiB"));
+        }
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+}
+
+#[test]
 fn bind_never_overwrites_existing_local_data() {
     let dir = Temp::new();
     let path = dir.0.join("binding.json");

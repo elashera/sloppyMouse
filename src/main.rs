@@ -20,6 +20,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// One bounded local pairing UI operation from NDJSON stdin; never switches hardware.
+    PairUi {
+        /// Absolute private managed profile directory; credentials are never command arguments.
+        #[arg(long)]
+        store: PathBuf,
+    },
     /// Generate a NEW random pairing key file; never print or overwrite the secret.
     PairKey {
         #[arg(long)]
@@ -143,6 +149,7 @@ fn main() {
 }
 fn run() -> Result<()> {
     match Cli::parse().command {
+        Command::PairUi { store } => sloppymouse::pairing::run_ui(&store),
         Command::PairKey { output: path } => {
             agent_config::create_key(&path)?;
             output(

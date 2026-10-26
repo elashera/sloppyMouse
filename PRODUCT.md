@@ -14,4 +14,4 @@ An ordinary logged-in user switching between two already-paired Macs. The user c
 The existing Rust CLI owns hardware and authenticated peer coordination. The menu-bar app controls only its own child process and opens disabled. No key contents, pointer movement, clipboard, cloud, Logitech services, auto-start installer or remote administration. Configuration and secrets stay local. Windows UI is not part of this change.
 
 ## Evidence
-See docs/evidence.md for physical acceptance. A user-reported successful trial is not robustness acceptance. Permissions and two-Mac UI operation require separate acceptance.
+See [the evidence ledger](docs/evidence.md) for physical acceptance. On 2026-10-26 the user reported connection-following working after correcting permissions. This is not independent verification of permission attribution, both-direction coverage or robustness; those boundaries remain explicit.

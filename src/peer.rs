@@ -71,6 +71,21 @@ fn prologue(local_id: &str, peer_id: &str) -> Vec<u8> {
     bytes
 }
 
+/// Pairing-only caller supplies a separate transcript; follower prologue is unchanged.
+#[cfg(unix)]
+pub(crate) fn establish_pairing(
+    stream: TcpStream,
+    initiator: bool,
+    key: &[u8; 32],
+    context: &[u8],
+) -> Result<PeerLink> {
+    ensure!(
+        context.starts_with(b"sloppymouse/pairing/v1"),
+        "invalid pairing domain"
+    );
+    establish(stream, initiator, key, context)
+}
+
 fn establish(
     mut stream: TcpStream,
     initiator: bool,

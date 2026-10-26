@@ -1,8 +1,10 @@
-# Hardware validation — do this before Phase 2
+# Manual hardware diagnostics
 
 **Use already-paired Bluetooth keyboard profiles. Do not change pairing or firmware.** Keep a built-in trackpad/second pointer and the original physical mouse channel button available. Run in an unlocked, logged-in user session. No command in this runbook requires Logitech software or a remote login.
 
-For the current Mac ↔ Mac setup, start with the shorter [second-Mac guide](second-mac.md). It uses `bind-bluetooth` and `switch-channel`, so unknown keyboard profiles do not block a mouse-only test. The named-destination procedure below is for fully configured profile/channel mappings.
+For automatic Mac ↔ Mac following, use [connection-following setup](follow-connection.md). For isolated Mac diagnostics, start with the shorter [second-Mac guide](second-mac.md), which uses `bind-bluetooth` and `switch-channel` so unknown keyboard profiles do not block a mouse-only test.
+
+The named-destination procedure below is for fully configured profile/channel mappings. Its Windows commands are an unvalidated runtime procedure, not a compatibility claim.
 
 ## 1. Identify and bind each host separately
 
@@ -26,7 +28,7 @@ Select the exact local interface. Over Windows Bluetooth, prefer the enumerated 
 
 Create a **separate local** config on each host from `examples/group.json`. Copy observed VID/PID, transport, usage collection and local serial or exact path. Set `expected_unit_id` to the mouse's own HID++ unit ID from `probe`, not the receiver serial. Keep the same logical group/device names, but never assume OS path/serial formats match. If the unit ID is missing/zero, or the correct control interface cannot be identified, stop: switching remains blocked rather than using a VID/PID fallback.
 
-For this Mac only, `.local/mac.json` is already bound to observed devices. Its destination map is empty intentionally. Before adding entries, physically verify which Keychron profile and mouse channel correspond to each host. The example `keyboard_profile: 2, mouse_channel: 3` is illustrative, not a tested mapping. Also add the local host's mapping so destination verification can check its channel.
+If you created `.local/mac.json` with `bind-bluetooth`, its destination map starts empty intentionally; no private binding is shipped with the repository. Before adding entries, physically verify which Keychron profile and mouse channel correspond to each host. The example `keyboard_profile: 2, mouse_channel: 3` is illustrative, not a tested mapping. Also add the local host's mapping so destination verification can check its channel.
 
 ```sh
 ./target/debug/sloppymouse check-config --config .local/mac.json
@@ -75,28 +77,26 @@ If the mouse is already controllable at startup this command refuses to call tha
 
 Check B's independent report and verify the physical mouse actually moves/clicks locally. A's `command_written_arrival_unconfirmed` is not success at B. On any ambiguous write, do not blindly retry. If B does not receive the mouse, recover using the original physical channel button. No software pairing changes are performed.
 
-Repeat in reverse: B issues `switch --to mac-personal --execute` while it controls the mouse, and A runs `watch-mouse`. For Mac ↔ Mac, use the same commands and distinct local bindings; there is no fixed main host. Both directions remain unvalidated until actually performed.
+Repeat in reverse: B issues `switch --to mac-personal --execute` while it controls the mouse, and A runs `watch-mouse`. For Mac ↔ Mac, use the same commands and distinct local bindings; there is no fixed main host. Validate both directions for your actual devices and transport; earlier Mac ↔ Mac observations do not establish Windows or receiver compatibility.
 
 ## 4. Record timing without inventing latency
 
 | Segment | Required measurement | Current status |
 |---|---|---|
 | Keyboard detection | External timestamp of physical profile action vs destination arrival/first physical input; label which signal was usable. | Not measured. Observer `elapsed_ms` is since its process start, not switch latency. |
-| Coordination | Authenticated request/response timings on a monotonic clock with request IDs. | Not implemented until Phase 2. |
+| Coordination | Authenticated request/response timings on a monotonic clock with request IDs. | Implemented in the follower, not these isolated commands; see [timing boundaries](follow-connection.md#record-only-evidence-and-timings). |
 | Mouse reconnection | Source command attempt to verified destination control and real local pointer operation. | Not measured. `command_write_ms` is only write-call duration; `watch-mouse` elapsed time includes pre-switch waiting/probing. |
 
-Do not subtract unsynchronized clocks from two hosts or report the 314 ms capability probe as switching latency. A synchronized external recording or an appropriately correlated future protocol is needed for trustworthy end-to-end timing.
+Do not subtract unsynchronized clocks from two hosts or report the 314 ms capability probe as switching latency. A synchronized external recording is needed to include the physical keyboard action and radio reconnection. Follower metadata measures narrower request-correlated intervals, not full end-to-end latency.
 
 ## Permissions and operating limits
 
 - macOS: Input Monitoring may be required for the launching terminal/application or binary. The observer does not request permissions silently, change TCC, or use Accessibility event injection. If permitted by the user/administrator, grant the normal OS permission and restart. Open success or silence does not prove activity access; physical typing is the test.
 - Windows: use an interactive desktop session. Secure desktop, UAC prompts, login screen, lock screen, Remote Desktop and corporate restrictions are unvalidated boundaries, not targets for bypass. Device access failures remain explicit.
-- No firewall rule is required in Phase 1 because there is no listener. Never disable a firewall to diagnose this tool.
+- These isolated diagnostic commands have no network listener. The separate follower needs its explicitly configured peer/port permitted by local policy. Never disable a firewall to diagnose this tool.
 - No privileged services or auto-start entries are installed. CLI observation exits after the requested duration; Ctrl+C stops the process and OS resources are released.
 - No clipboard, file transfer, cursor-edge switching, input capture/forwarding, remote execution, pairing change, or firmware modification.
 
-## Gate to Phase 2
+## Separate diagnostics from follower acceptance
 
-Proceed only after recording both-direction physical mouse switches/arrival and device-specific keyboard observations, including built-in-keyboard exclusion and false-event scenarios. If only first-input detection works, name the mode **“seguir al empezar a escribir”** and explicitly preserve the uncertainty about incidental reconnects. If no conservative trigger can be distinguished, do not switch automatically.
-
-Then design authenticated explicit pairing, peer availability/state, request IDs, stale/duplicate handling, bounded attempts, direction-change handling and arrival acknowledgements. Keep keyboard and mouse ownership separate. None of those are simulated here as if an agent already existed.
+The implemented coordinator uses settled connection/reconnection plus fresh authenticated peer evidence, never disappearance alone. These manual checks do not exercise that complete path. Continue with [the supervised connection-following trial](follow-connection.md#4-run-the-actual-experiment), and record remaining hardware limits in [the evidence ledger](evidence.md).

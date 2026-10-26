@@ -1,7 +1,17 @@
 use crate::inventory::{Selector, Transport};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, fs::File, io::Read, path::Path};
+
+fn read_configuration(reader: impl Read) -> Result<Vec<u8>> {
+    let mut content = Vec::new();
+    reader
+        .take(65537)
+        .read_to_end(&mut content)
+        .context("read local configuration")?;
+    ensure!(content.len() <= 65536, "configuration exceeds 64 KiB");
+    Ok(content)
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -37,8 +47,8 @@ pub struct Destination {
 
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
-        let content = std::fs::read(path).context("read local configuration")?;
-        ensure!(content.len() <= 65536, "configuration exceeds 64 KiB");
+        let file = File::open(path).context("read local configuration")?;
+        let content = read_configuration(file)?;
         let config: Self = serde_json::from_slice(&content).context("parse local configuration")?;
         config.validate()?;
         Ok(config)
@@ -107,5 +117,31 @@ impl Config {
         self.destinations
             .get(host)
             .context("destination is not explicitly configured")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_configuration;
+    use std::io::{self, Read};
+
+    #[test]
+    fn oversized_configuration_stops_after_one_byte_past_limit() {
+        struct ReadBudget(usize);
+        impl Read for ReadBudget {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                if self.0 == 0 && !buffer.is_empty() {
+                    return Err(io::Error::other("read beyond configuration budget"));
+                }
+                let count = buffer.len().min(self.0);
+                buffer[..count].fill(b' ');
+                self.0 -= count;
+                Ok(count)
+            }
+        }
+        let mut reader = ReadBudget(65537);
+        let error = read_configuration(&mut reader).unwrap_err();
+        assert_eq!(error.to_string(), "configuration exceeds 64 KiB");
+        assert_eq!(reader.0, 0);
     }
 }

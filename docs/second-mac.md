@@ -1,8 +1,8 @@
 # Validate the second Mac
 
-**For the integrated follow-when-typing trial, continue with [follow-typing.md](follow-typing.md).** The steps below remain isolated hardware diagnostics; passing them does not itself start the follower.
+**For integrated following without typing, use [connection-following setup](follow-connection.md).** The steps below remain isolated hardware diagnostics; passing them does not itself start the follower.
 
-**Goal:** prove that this Mac can observe the Keychron and send the mouse back to the first Mac. This is not yet “change the keyboard and the mouse follows automatically.” That coordination is the next phase.
+**Goal:** prove that this Mac can observe the Keychron and send the mouse back to the first Mac. These isolated checks do not activate automatic following. That requires the separately configured connection-following agent on both Macs.
 
 Known user-confirmed mouse mapping: **first Mac = channel 1; second Mac = channel 2**. Keyboard profile numbers are not known and do not need to match those numbers. Do not change pairing or firmware.
 
@@ -60,7 +60,7 @@ If the output file exists, inspect it rather than deleting it automatically; use
 - If there is no activity, check the normal macOS **Privacy & Security → Input Monitoring** permission for the launching terminal/application and restart it if necessary. Do not disable security controls. Silence alone does not prove permission or inactivity.
 - `IOHIDManagerOpen failed (0xe00002c5)` means another process holds the keyboard exclusively, not a permission problem. Karabiner-Elements does this when "Modify events" is enabled for the Keychron: disable it for that device or quit Karabiner during the trial.
 
-Repeat with native Bluetooth profile changes between the two Macs while the destination observer is running. Record whether it sees arrival, only first physical activity, or neither. If only activity is reliable, the future mode is “follow when typing,” not immediate shortcut detection. Startup, incidental reconnect and sleep/wake must not be treated as intentional switches.
+Repeat with native Bluetooth profile changes between the two Macs while the destination observer is running. Record whether it sees arrival, only first physical activity, or neither. These observations do not prove intentional profile switching. The current follower deliberately accepts settled connection/reconnection, not typing or inferred intent; the diagnostic `observe` command itself never authorizes a mouse switch.
 
 ## 4. Send the mouse back: channel 2 → 1
 
@@ -126,8 +126,8 @@ Copy this table into `.local/results.md`. Do not commit serials, paths, raw inve
 | Mouse 1 → 2: source write / destination control / pointer | |
 | Startup, reconnect, sleep/wake observations | |
 
-`command_write_ms` measures only the write call. Observer `elapsed_ms` includes time waiting before the switch. Neither is end-to-end latency; do not subtract unsynchronized host clocks. Keyboard detection, coordination and mouse reconnection need separate measurements. Coordination has not been implemented.
+`command_write_ms` measures only the write call. Observer `elapsed_ms` includes time waiting before the switch. Neither is end-to-end latency; do not subtract unsynchronized host clocks. Keyboard detection, coordination and mouse reconnection need separate measurements. The follower records separate request-correlated timing metadata; see [its timing boundaries](follow-connection.md#record-only-evidence-and-timings).
 
-## Handoff to further development
+## Continue to integrated following
 
-Read [../AGENTS.md](../AGENTS.md) for repository conventions, [evidence.md](evidence.md) for existing proof, and [hardware-tests.md](hardware-tests.md) for broader platform/permission limits. Report the table before implementing Phase 2. Do not treat this test as proof that automatic following, reconnect filtering or authenticated peer coordination exists.
+Check [existing evidence](evidence.md) and [platform/permission limits](hardware-tests.md), then use [connection-following setup](follow-connection.md). Coordination is implemented, but passing isolated diagnostics does not establish end-to-end following or robustness.

@@ -1,6 +1,6 @@
 # Second-Mac Keychron Diagnostic Report
 
-**Date:** 2026-10-23. **Status:** the Keychron produces post-quarantine `activity` events on the second Mac. The intermittent `IOHIDManagerOpen` failure was caused by Karabiner-Elements seizing the keyboard, not by Input Monitoring. Integrated mouse following is still pending.
+**Date:** 2026-10-23. **Status:** the Keychron produces post-quarantine `activity` events on the second Mac. The intermittent `IOHIDManagerOpen` failure was caused by Karabiner-Elements seizing the keyboard, not by Input Monitoring. Integrated mouse following was pending at that point; the later typing-based trial is recorded below. This is a historical investigation, not the current setup guide. See [connection-following setup](follow-connection.md) and [current evidence](evidence.md).
 
 This report records the local configuration, code changes, hardware evidence, and verification performed while diagnosing `mac-secondary`. It intentionally excludes pairing-key contents, typed text, serial numbers, and raw device paths.
 
@@ -113,15 +113,15 @@ Confirmed on this second Mac:
 - The manager-level callback receives matched, nonzero keyboard activity from the physical Keychron.
 - The observer emits post-quarantine `activity` events when the Keychron is not seized by Karabiner-Elements.
 
-Not yet confirmed:
+Not yet confirmed at the time of this diagnostic:
 
 - The integrated-keyboard negative control in a retained trace for this Mac.
 - `follow_requested` from `mac-secondary` and the resulting mouse channel 1 → 2 change.
 - The complete reverse flow after the callback change.
 - Windows cross-target verification for the current workspace state, until the local `x86_64-pc-windows-gnu` target is reinstalled.
 
-## Next verification
+## Subsequent typing-based trial
 
-The integrated trial has since passed in both directions; see the "First integrated two-Mac trial" section of [evidence.md](evidence.md). Remaining: built-in-keyboard negative control during a run, sleep/wake, reconnect without typing, network loss and fast reversals.
+The integrated typing-based trial subsequently passed in both directions; see the "First integrated two-Mac trial" section of [evidence.md](evidence.md). Remaining: built-in-keyboard negative control during a run, sleep/wake, reconnect without typing, network loss and fast reversals.
 
 The callback fix has hardware evidence for observation and for one supervised follow in each direction, not full robustness acceptance.

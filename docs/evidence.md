@@ -1,8 +1,29 @@
 # Hardware and implementation evidence ledger
 
+## Current status — 2026-10-26
+
+| Area | Evidence boundary |
+|---|---|
+| Protocol 2 connection-following, no typing | User-reported working after correcting permissions. Not independently traced; direction coverage and timing were not specified. |
+| Earlier typing-based mode | One supervised two-Mac trial passed in both directions on 2026-10-23. This is historical protocol 1 evidence, not protocol 2 acceptance. |
+| Robustness | Sleep/wake, network loss, fast reversals and the complete connection-following acceptance matrix remain pending. |
+| Other platforms/transports | No Windows runtime or receiver/Bolt acceptance. |
+| Persistent native code pairing | New source implementation; automated execution, native build and two-Mac acceptance pending. Existing user-reported following success does not validate this new flow. |
+| Software checks | Dated results below belong to their respective versions. The 2026-10-26 repository review was static; it did not rerun suites or operate hardware. |
+
+For current use, start with [the menu-bar app](menu-bar.md) or [connection-following setup](follow-connection.md). The sections below retain the original observations and their historical limitations; they are not all statements of today's state.
+
+### User report after permission correction — 2026-10-26
+
+After the local app was rebuilt/reinstalled and the user updated the other Mac, the user reported: **“vale funciona, era tema permisos”**. Record this as user-reported connection-following success and a user-reported permission diagnosis. No independent trace establishes the precise permission attribution, both transfer directions, reconnection behavior or broader robustness.
+
+The local reinstall verified the bundle signature and that installed executables matched the freshly built bundle. It did not activate following, change OS permissions or independently test physical arrival. Stable release signing remains deferred.
+
+## Initial diagnostic environment — 2026-10-22
+
 **Date:** 2026-10-22. **System actually used:** macOS 26.6.2 (25G83), arm64, Rust/cargo 1.93.1. No Windows host or second Mac was accessed. No SSH session, remote execution or transfer to the second Mac was used for hardware diagnostics. GitHub publication was separately authorized and is recorded below.
 
-## Observed on real hardware
+## Initial hardware observations — 2026-10-22
 
 | Check | Observed result | Boundary |
 |---|---|---|
@@ -21,7 +42,7 @@
 - The write call took **14 ms**, not end-to-end switching latency. Arrival at the second Mac was user-observed, not an independent destination-agent acknowledgement. No retry was sent.
 - The private runner did not become a hidden setup dependency: the supported `switch-channel` command now exposes the same source/target diagnostic without requiring an invented keyboard profile. Its physical mutation is not automatically retested by builds.
 
-## Automated/code checks
+## Phase 1 automated/code checks — historical
 
 - `cargo test --locked`: **19 tests passed** (1 backend unit test, 5 CLI/file tests, 5 control/selection tests, 3 keyboard-gate tests, 2 onboarding tests, 3 protocol tests).
 - `cargo fmt --all -- --check`: passed.
@@ -34,7 +55,7 @@
 - Additional fake-transport and CLI regression tests check dynamic indices, stale reply rejection, single-attempt switching, identity/type/channel guards, distinct keyboard/mouse profile numbers, integrated/other-device exclusion, and rejection without configuration mutation. They are **not physical tests**.
 - The absent Clippy component and the Windows GNU Rust standard-library target were installed for local checks. No daemon, autostart entry, driver, permission setting or Logitech tool was installed.
 
-## Second-Mac handoff checks on the first Mac
+## Phase 1 second-Mac handoff checks — historical
 
 - `bind-bluetooth` created a fresh local configuration from currently enumerated device paths and live mouse capabilities; `destinations` remained empty. The new file was mode `0600`; the original local config hash was unchanged.
 - Release `switch-channel --from 1 --channel 2` returned a read-only plan with dynamic feature index 10 and no arrival claim. The wrong expected source (`--from 2`) was rejected. **No mutating switch was sent during this handoff check.**
@@ -42,11 +63,11 @@
 - Four new behaviors had observed runtime RED before implementation (two CLI assertions and two domain tests), then passed. An initial test-fixture compile error and a Clippy `useless_vec` warning were corrected; neither was a hardware failure. Additional file-creation/ambiguity regressions passed.
 - Formatting, native Clippy, Windows cross-target Clippy and native release build passed. Second-Mac runtime remains pending; use [its runbook](second-mac.md).
 
-## Review and repository state
+## Phase 1 review and repository delivery — historical
 
 Initial implementation and checks ran inline, as explicitly requested. The subsequent second-Mac handoff received independent read-only verification in a fresh scratch copy: 19 repository tests, formatting and native Clippy passed; additional scratch guard/file-creation probes and public CLI/help checks passed. No reproducible code blocker was found. This verification did not use real hardware or remote access and is not native-review approval. The early untracked native assessment could not classify the candidate. After explicit product-only staging, native assessment returned `risk: medium`, `review_due: false`, `review_due_reason: under_budget`. No native START, candidate consent, receipt or approval occurred. Independent verification is not a native-review receipt. The user explicitly authorized private GitHub publication through the existing gh session. GitHub returned owner `elashera`, `private: true`, default branch `main`; the initial remote commit matched local `6daf6c93addbb8f7217815a9d34c7d02e0e6501a`.
 
-The local work branch is `feat/phase1-diagnostics`; the published default branch is `main` in the private [elashera/sloppyMouse](https://github.com/elashera/sloppyMouse) repository. The pre-existing `.atl/` files and private `.local/` bindings are preserved and excluded from Git. No pull request, installer, deployment or second-Mac remote operation was performed. The user explicitly accepted this complete initial repository delivery without a PR.
+At that delivery, the local work branch was `feat/phase1-diagnostics`; the published default branch was `main` in the private [elashera/sloppyMouse](https://github.com/elashera/sloppyMouse) repository. The pre-existing `.atl/` files and private `.local/` bindings are preserved and excluded from Git. No pull request, installer, deployment or second-Mac remote operation was performed. The user explicitly accepted this complete initial repository delivery without a PR.
 
 ## First integrated two-Mac trial (2026-10-23)
 
@@ -61,27 +82,27 @@ Both agents ran with `--execute` under user supervision, Karabiner-Elements not 
 
 Both directions of follow-when-typing are therefore observed end to end on real hardware: the second-Mac agent log is independent evidence, while first-Mac logs and pointer operation are user-reported. Timings come from unsynchronized local clocks and exclude the keyboard's own profile-switch time; they are single observations, not latency guarantees. The user reported "everything works"; an explicit built-in-keyboard negative control during this run is not separately evidenced. Sleep/wake, reconnect without typing, network loss and fast reversals remain untested.
 
-## Not yet validated
+## Remaining evidence gaps
 
 - The mutating `switch --execute` command on real hardware and receiver/Bolt transport.
 - Independent destination-agent arrival evidence for the first Mac: the second-Mac arrival is now locally verified in a retained log (see the integrated trial above), but first-Mac arrival is peer-reported only.
-- Independently retained Keychron activity/negative-control traces, second-Mac observation and actual profile-change arrival behavior. The first-Mac typing test is user-reported successful.
+- Independently retained first-Mac Keychron activity/negative-control traces and protocol 2 settled-connection traces on both Macs. Second-Mac post-quarantine activity was observed in the historical diagnostic report; it does not establish the full connection-following matrix.
 - Suspension/resumption, screen lock/secure desktop, agent restarts, ambiguous serials, duplicate devices, rapid direction changes and corporate access restrictions.
 - Any Windows runtime behavior, permissions, Bluetooth collection selection or Raw Input/hidapi identity correspondence.
 - Keyboard detection, coordination and mouse reconnection latency. No latency target is promised.
-- Phase 2 robustness and Phase 3 stress scenarios. Both directions passed one supervised trial; authenticated transport, coordination and deterministic guard tests exist, but one trial is not full hardware acceptance.
+- Connection-following robustness and stress scenarios. Both directions passed one supervised typing-based trial; protocol 2 success is user-reported, not a fully recorded acceptance matrix.
 
-## Next concrete experiment
+## Next supervised acceptance
 
 The detailed second-Mac configuration, callback trace, code changes, checks and the resolved Karabiner-Elements exclusive-access blocker (`0xe00002c5`) are recorded in [the Keychron diagnostic report](second-mac-keychron-diagnostic.md). Post-quarantine Keychron `activity` was independently observed on the second Mac.
 
-Follow [the integrated trial](follow-typing.md): check second-Mac observation permissions, establish baseline with both peripherals on Mac 1, change the Keychron to Mac 2 and type, then verify physical mouse arrival and repeat the reverse direction.
+Follow [the current integrated trial](follow-connection.md#4-run-the-actual-experiment): verify permissions on both Macs, establish baseline with both peripherals on Mac 1, change the Keychron to Mac 2 **without typing**, then record physical mouse arrival and repeat the reverse direction. Do this only under explicit user supervision, not as an automated repository check.
 
 Raw local evidence lives under `.local/` and is intentionally not committed. Public evidence here omits unique serials and OS paths.
 
 ## Experimental Phase 2 implementation (2026-10-22)
 
-The user requested integrating the application now and testing later. The reverse mouse 2 → 1 success is user-reported; second-Mac keyboard activity remains untested. Corporate-policy interference is a hypothesis, not a diagnosis. No policies or permissions were changed.
+At implementation time, the user requested integration before further hardware tests. Reverse mouse 2 → 1 success was user-reported; second-Mac keyboard activity had not yet been tested. Corporate-policy interference is a hypothesis, not a diagnosis. No policies or permissions were changed.
 
 Added typed native activity with health epochs, fresh timestamps/quarantine and overflow rejection; Noise pair-secret transport; strict group/device/channel agreement; pure symmetric coordination; private key/config CLI; one-write runtime with source revalidation and destination control confirmation. Tests use pure samples, fake mouse adapters and localhost sockets only. No physical agent or automatic hardware switch has been run during implementation. Full lock behavior, receivers and Windows follower runtime are unsupported/unverified.
 
@@ -92,8 +113,8 @@ Implementation verification results are recorded in the Phase 2 task log. Prior 
 - Final local full suite: **56 tests passed**. Independent fresh-scratch checks passed native formatting/Clippy, Windows cross-target Clippy and release build. Windows execution remains untested.
 - Independent review found a continued-typing liveness race; the retained regression failed before the fix and passed afterward. A separate bounded recheck passed the six follow tests plus baseline/future-activity rejection. Existing public diagnostic command outputs matched the previous commit in the verifier comparisons.
 - Implementation commit: `62a5f08b35fdfa90eb13018cdf870b6171d845e4`. The user explicitly requested commit/push and declined only the additional native review for this candidate. This is not a native-review approval; the global review preference was not changed.
-- No integrated agent was run against physical hardware, no pairing key was transferred to the second Mac, and no user permissions or corporate policies were changed. Use [follow-typing.md](follow-typing.md) for explicit pairing/configuration and the actual two-Mac trial.
+- During that implementation, no integrated agent was run against physical hardware, no pairing key was transferred to the second Mac, and no user permissions or corporate policies were changed. Later trials are recorded separately above; current setup is in [connection-following setup](follow-connection.md).
 
 ## Connection-following update (2026-10-23)
 
-User authorized following the bound Keychron connection/reconnection without typing. Peer protocol 2 implements this policy; both Macs must update. Hardware-free regression tests cover no-typing transfers, initial split peripherals, reconnect, stale/ambiguous presence and no retry on the same failed connection. Physical connection-following acceptance is **pending**; earlier typing-based trials do not establish it.
+User authorized following the bound Keychron connection/reconnection without typing. Peer protocol 2 implements this policy; both Macs must update. Hardware-free regression tests cover no-typing transfers, initial split peripherals, reconnect, stale/ambiguous presence and no retry on the same failed connection. At that update, physical connection-following acceptance was **pending**; earlier typing-based trials did not establish it. The 2026-10-26 user report above adds success evidence without closing independent or robustness acceptance.

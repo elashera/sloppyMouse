@@ -69,7 +69,6 @@ pub struct Core {
     session: String,
     next_id: u64,
     owner: Option<usize>,
-    baseline: [Snapshot; 2],
     epochs: Option<[u64; 2]>,
     pending: Option<Pending>,
     consumed: VecDeque<String>,
@@ -86,7 +85,6 @@ impl Core {
             session,
             next_id: 0,
             owner: None,
-            baseline: Default::default(),
             epochs: None,
             pending: None,
             consumed: VecDeque::new(),
@@ -104,7 +102,6 @@ impl Core {
         self.owner = None;
         self.pending = None;
         self.output = Control::default();
-        self.baseline = s.clone();
         self.epochs = Some([s[0].epoch, s[1].epoch]);
     }
     fn fresh(s: &Snapshot) -> bool {
@@ -176,7 +173,6 @@ impl Core {
                 };
                 if arrived {
                     self.owner = Some(target);
-                    self.baseline = s.clone();
                     self.pending = None;
                     self.output = Control::default();
                     if target == self.local {
@@ -194,7 +190,6 @@ impl Core {
             for i in 0..2 {
                 if s[i].mouse && !s[1 - i].mouse {
                     self.owner = Some(i);
-                    self.baseline = s.clone();
                     self.output = Control::default();
                     return vec![Action::Baseline(i)];
                 }
