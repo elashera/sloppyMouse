@@ -75,7 +75,7 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
         status.setAccessibilityLabel("Pairing status")
         status.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         body.addArrangedSubview(status)
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelOperation))
+        let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelPairing))
         cancel.keyEquivalent = "\u{1b}"
         body.addArrangedSubview(cancel)
         if let selection {
@@ -160,6 +160,6 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
         }
         onJoin?(binding, channel.indexOfSelectedItem + 1, sessions[index], entered)
     }
-    @objc private func cancelOperation() { onCancel?() }
+    @objc private func cancelPairing() { onCancel?() }
     func windowShouldClose(_ sender: NSWindow) -> Bool { onCancel?(); return true }
 }

@@ -4,7 +4,7 @@ use super::*;
 use std::{
     cell::RefCell,
     ffi::{CStr, CString, OsStr},
-    fs::{File, Metadata, OpenOptions},
+    fs::{File, Metadata as FileMetadata, OpenOptions},
     io::{self, Read},
     os::{
         fd::{AsRawFd, FromRawFd, RawFd},
@@ -23,7 +23,7 @@ struct Directory {
     file: File,
 }
 impl Directory {
-    fn metadata(&self) -> Result<Metadata> {
+    fn metadata(&self) -> Result<FileMetadata> {
         Ok(self.file.metadata()?)
     }
     fn duplicate(&self) -> Result<Self> {
