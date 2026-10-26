@@ -73,8 +73,8 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
         body.addArrangedSubview(row([pin, pairButton]))
         status.isSelectable = true
         status.setAccessibilityLabel("Pairing status")
-        status.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         body.addArrangedSubview(status)
+        status.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         let cancel = NSButton(title: "Cancel", target: self, action: #selector(cancelPairing))
         cancel.keyEquivalent = "\u{1b}"
         body.addArrangedSubview(cancel)
