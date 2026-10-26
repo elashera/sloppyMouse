@@ -2,21 +2,19 @@
 
 The native app controls the connection-following Rust agent: connect the Keychron to a Mac and the mouse follows after about two seconds of settling, without typing. Both Macs need protocol 2; rebuild both agents/apps after updating, keeping local configuration files. Windows UI is not implemented.
 
-## Pair once from the app
+## First-run setup
 
-Use **Pair with Another Mac…** on both Macs and follow [persistent code pairing](pairing.md). The app remembers the relationship across restarts and updates; you do not transfer a key file. Pairing never enables following. Existing local bindings are still required, and each Mac keeps its own device selectors.
+Open the app on each Mac. The assistant discovers supported **Bluetooth Keychron keyboards and Logitech mice** already connected to that Mac. You do not create, edit or choose a JSON file.
 
-## Existing manual configuration (advanced)
+1. Connect the keyboard and mouse to this Mac using their physical switches. If necessary, pair them in macOS Bluetooth settings first; the app never changes Bluetooth pairing.
+2. Select the keyboard and mouse explicitly. Refresh if a device was asleep or disconnected. Multiple devices are never silently treated as the same physical unit.
+3. Continue to verify the mouse and save devices. The app queries its identity, switching capability and current mouse channel without switching it. It generates private local configuration automatically.
+4. Continue to [code pairing](pairing.md), repeating setup on the other Mac with its own Bluetooth channel. No configuration file is transferred.
+5. After both apps confirm pairing, enable following separately, with manual recovery available.
 
-Select **`agent.json` inside this Mac's repository `.local` folder**. Do not select `mac.json` (device bindings) or `pair.key` (the private pairing secret). The agent configuration refers to those files already.
+Successful setup is remembered. **Set Up Devices…** lets you return to device selection when a device changes or a local identifier becomes stale. Missing or invalid saved setup returns you to the assistant. A cancelled or failed replacement does not change the currently selected working pair.
 
-In **Choose Agent Configuration…**:
-
-1. Press **⌘⇧G** (Go to Folder).
-2. Paste the absolute path to this repository's `.local` directory and press Return.
-3. Select **agent.json** and click **Open**.
-
-Choosing a file does not activate following. Next use **Enable Following…**, confirm with manual recovery available, and start the existing agent on the other Mac. Each Mac must select its own local `agent.json`; never copy another Mac's bindings or configuration. If `agent.json` does not exist, follow [configuration setup](follow-connection.md#3-configure-addresses-and-channels) first.
+Existing selected configurations and saved pairs are preserved; they are not overwritten or deleted during onboarding. Advanced CLI configuration remains available for contributors, but the normal app has no JSON file picker.
 
 ## Build and open
 
@@ -24,22 +22,36 @@ On macOS 13 or later with Swift 5.9+ and the existing Rust toolchain:
 
 ```sh
 ./scripts/build-macos-app.sh
-open .local/SloppyMouse.app
+open /Applications/SloppyMouse.app
 ```
 
-The local build is ad-hoc signed, not notarized or a distribution installer. It bundles the Rust executable; no PATH lookup, external runtime, account or login item is used. It never contains your bindings or pairing key. To rebuild, quit the app and move the previous `.local/SloppyMouse.app` aside first. No DMG is generated.
+The local build is ad-hoc signed, not notarized or a distribution installer. It bundles the Rust executable; no PATH lookup, external runtime, account or login item is used. It never contains your bindings or pairing key. `build-macos-app.sh` compiles the **current local checkout** in release mode, stages and verifies the bundle, gracefully closes the installed app, waits for its helper to stop, and installs `/Applications/SloppyMouse.app`. It does not fetch Git changes, launch the app, run tests, or enable following. Repeat it after changing source; no manual removal of `.local/SloppyMouse.app` is needed. The previous installed bundle is retained in the printed `/Applications/.sloppymouse-install.*/Previous.app` location. Application Support data and preferences are untouched. If the app/helper does not exit, installation stops without force-killing it. No sudo or DMG is used; an unwritable Applications folder fails safely. Ad-hoc signing can still require renewed privacy permissions.
+
+For development without replacing the installed app:
+
+```sh
+./scripts/dev-macos-app.sh         # Debug bundle in .local/dev/SloppyMouse.app
+./scripts/dev-macos-app.sh --open  # Build and explicitly launch it
+```
+
+Quit the app before replacing/opening the dev bundle. Previous dev bundles are retained under `.local/dev/previous.*/`. Development uses the same bundle identifier, preferences and saved pairs, **not an isolated profile**; do not run both copies together. There is no automatic watcher. Launching a fresh configuration opens setup and may start read-only device discovery. Both scripts support `--help`.
+
+Interrupted builds can leave a `.local/macos-install.lock` or `.local/macos-dev.lock` directory. Inspect the running process and any printed transaction/backup before removing a stale lock; do not remove a lock belonging to an active build.
 
 ## Use
 
 1. Open the mouse icon in the menu bar. The app always opens **Disabled**.
-2. Use the saved pair, create one with **Pair with Another Mac…**, or select this Mac's existing `.local/agent.json` with **Choose Agent Configuration…**. Manual selection remembers only its path and does not alter that file; relative binding/key paths stay relative to its JSON. Managed pairing stores its own private profile instead.
+2. Use the saved pair or **Pair with Another Mac…**. If local setup is missing, the assistant guides device selection first. **Set Up Devices…** explicitly starts reconfiguration; managed setup and pairing store private internal files.
 3. Stop terminal agents manually first. Keep a trackpad and the physical mouse switch available. **Enable Following…** asks for confirmation before starting the bundled agent with `--execute`. Start the other Mac too; existing startup retries remain bounded.
 4. Connected means authenticated, **not** ready. The baseline identifies the mouse owner. A stable keyboard connection selects the destination without typing. Follow the [two-Mac procedure](follow-connection.md).
-5. **Disable Following** terminates only this app's child. The app shows stopping until exit is observed. **Quit sloppyMouse** also cancels discovery and waits for its owned follower/pairing helper to stop.
+5. **Disable Following** terminates only this app's child. The app shows stopping until exit is observed. **Quit sloppyMouse** also cancels discovery and waits for its owned follower/setup/pairing helper to stop.
 
 A transfer attempt is not arrival: the menu only reports verified arrival for a `mouse_arrival_confirmed` event with `locally_verified: true`. Unknown events cannot establish readiness. The app never stores raw events, key values, or raw error logs.
 
 ## Recovery and limitations
+
+- If no supported devices appear, connect them to this Mac over Bluetooth, wake them, and refresh. USB/receiver devices and other keyboard vendors are not certified by this assistant.
+- If verification fails, check the selected devices and macOS permissions, then retry explicitly. Do not create or edit configuration files as a workaround.
 
 - For saved-pair discovery, expiry, forgetting and incomplete pairing, see [pairing recovery](pairing.md#if-pairing-does-not-finish). Local-network permission and Input Monitoring are separate; pairing itself does not read the keyboard or move the mouse.
 

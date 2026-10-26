@@ -5,12 +5,14 @@ Local hardware switching: the Logitech mouse follows the Mac where the Keychron 
 ## Start here
 
 - **Already configured:** use the [macOS menu-bar app](docs/menu-bar.md), enabling and confirming on both Macs.
-- **First setup:** use [persistent code pairing](docs/pairing.md) in the app with each Mac's own local binding; no key file transfer. [Manual CLI setup](docs/follow-connection.md) remains available. The new pairing implementation still needs executed validation.
+- **First setup:** open the app's [first-run assistant](docs/menu-bar.md#first-run-setup), select your devices, then use [persistent code pairing](docs/pairing.md). No JSON files, terminal commands or key transfer are required. [Manual CLI setup](docs/follow-connection.md) remains available. The new pairing implementation still needs executed validation.
 - **Troubleshooting or contributing:** see the [documentation index](docs/README.md), [verified/pending evidence](docs/evidence.md) and [contributor instructions](AGENTS.md).
 
 No Windows GUI, cloud, telemetry, firmware changes or network KVM.
 
-## Start on the second Mac
+## Developer CLI setup on the second Mac
+
+App users repeat the assistant on the other Mac. The following is an optional developer workflow, not an app prerequisite.
 
 Follow **[docs/second-mac.md](docs/second-mac.md)**. It contains fresh-checkout commands, local binding, keyboard checks, and the exact channel **2 → 1** return test. No existing `.local/` configuration is shipped or required.
 
@@ -27,6 +29,7 @@ Use `bind-bluetooth` with explicitly selected paths from this computer to create
 
 | Command | Effect |
 |---|---|
+| `setup-ui --store DIRECTORY` | App helper for device discovery and a new private local binding; diagnostic queries only, no switching. |
 | `pair-ui --store DIRECTORY` | App helper for one explicit code-pairing/profile operation via private stdin; no hardware switching. |
 | `pair-key --output FILE` | Creates a random private pairing key, never prints or overwrites it. |
 | `agent-init --help` | Explicit local bindings, peer addresses and independent mouse-channel mapping. No hardware/network action. |

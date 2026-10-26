@@ -1,6 +1,5 @@
 import AppKit
 import MenuBarCore
-import UniformTypeIdentifiers
 
 // Native menu-bar controls: status first, explicit action second, setup and exit last.
 // System menus own typography, contrast, keyboard navigation and light/dark appearance.
@@ -20,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private lazy var agent = AgentController(executable: helperExecutable)
     private lazy var pairing = PairingCoordinator(executable: helperExecutable, preferences: preferences)
+    private lazy var setup = SetupCoordinator(executable: helperExecutable, preferences: preferences)
     private var config: URL? { preferences.config }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -40,22 +40,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pairingRow = add("Pair with Another Mac…", action: #selector(openPairing), to: menu)
         savedPairRow = add("Retry / Select Saved Pair", action: #selector(selectSavedPair), to: menu)
         forgetPairRow = add("Forget Saved Pair…", action: #selector(forgetSavedPair), to: menu)
-        configRow = add("Choose Agent Configuration…", action: #selector(chooseConfig), to: menu)
+        configRow = add("Set Up Devices…", action: #selector(setUpDevices), to: menu)
         add("Setup and Recovery Help", action: #selector(help), to: menu)
         menu.addItem(.separator())
         add("Quit sloppyMouse", action: #selector(quit), to: menu).keyEquivalent = "q"
         pairing.isFollowing = { [weak self] in self?.agent.active ?? false }
+        pairing.setupActive = { [weak self] in self?.setup.busy ?? false }
         pairing.onChange = { [weak self] in self?.refresh() }
+        setup.canBegin = { [weak self] in
+            guard let self else { return false }
+            return !self.quitting && !self.agent.active && !self.pairing.workflowActive
+        }
+        setup.onChange = { [weak self] in self?.refresh() }
+        setup.onReady = { [weak self] selection in
+            guard let self, !self.quitting else { return }
+            self.pairing.openWindow(selection: selection)
+        }
         refresh()
-        pairing.loadSaved()
+        if preferences.localSetup == nil { setup.openWindow() }
+        else if preferences.config == nil { pairing.openWindow() }
+        else { pairing.loadSaved() }
         let poller = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
             guard let self else { return }
             let agentWasActive = self.agent.active
             self.agent.poll()
             if agentWasActive && !self.agent.active { self.pairing.followingDidStop(self.agent.status.text) }
             self.pairing.poll()
+            self.setup.poll()
             self.refresh()
-            if self.quitting && !self.agent.active && !self.pairing.activeChild {
+            if self.quitting && !self.agent.active && !self.pairing.activeChild && !self.setup.activeChild {
                 NSApp.reply(toApplicationShouldTerminate: true)
             }
         }
@@ -65,16 +78,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func refresh() {
         guard item != nil else { return }
-        let status = agent.active ? agent.status.text : (pairing.status ?? agent.status.text)
+        let status = agent.active ? agent.status.text : (setup.busy ? (setup.status ?? "Setting up devices…") : (pairing.status ?? setup.status ?? agent.status.text))
         item.button?.toolTip = "sloppyMouse — \(status)"
         statusRow.title = String(status.prefix(100))
         toggleRow.title = agent.active ? "Disable Following" : "Enable Following…"
-        toggleRow.isEnabled = !quitting && !pairing.busy && !agent.stopping && (agent.active || config != nil)
-        pairingRow.isEnabled = !quitting && !agent.active && !pairing.busy
-        savedPairRow.isEnabled = !quitting && !agent.active && !pairing.busy && preferences.profile != nil
-        forgetPairRow.isEnabled = !quitting && !agent.active && !pairing.busy && preferences.profile != nil
-        configRow.title = config == nil ? "Choose Agent Configuration…" : "Change Agent Configuration…"
-        configRow.isEnabled = !quitting && !agent.active && !pairing.busy
+        toggleRow.isEnabled = !quitting && !pairing.workflowActive && !setup.busy && !agent.stopping && (agent.active || config != nil)
+        pairingRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy
+        savedPairRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy && preferences.profile != nil
+        forgetPairRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy && preferences.profile != nil
+        configRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy
     }
 
     @discardableResult
@@ -87,28 +99,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return entry
     }
 
-    @objc private func chooseConfig() {
-        guard !agent.active, !pairing.busy, !quitting else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        let panel = NSOpenPanel()
-        panel.title = "Choose this Mac's agent.json"
-        panel.allowedContentTypes = [.json]
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.showsHiddenFiles = true
-        if panel.runModal() == .OK, let url = panel.url {
-            preferences.selectManual(url)
-            refresh()
-        }
+    @objc private func setUpDevices() {
+        guard !agent.active, !pairing.workflowActive, !quitting else { return }
+        setup.openWindow()
     }
 
-    @objc private func openPairing() { pairing.openWindow() }
+    @objc private func openPairing() {
+        guard !agent.active, !setup.busy, !quitting else { return }
+        if preferences.localSetup == nil { setup.openWindow() }
+        else { pairing.openWindow() }
+    }
     @objc private func selectSavedPair() { pairing.loadSaved(select: true) }
     @objc private func forgetSavedPair() { pairing.forget() }
 
     @objc private func toggleFollowing() {
         if agent.active { agent.stop(); return }
-        guard !pairing.busy, !quitting else { return }
+        guard !pairing.workflowActive, !setup.busy, !quitting else { return }
         if preferences.usesPair {
             pairing.prepareForFollowing { [weak self] config in self?.confirmAndStart(config: config) }
         } else if let config {
@@ -117,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func confirmAndStart(config: URL) {
-        guard !agent.active, !pairing.busy, !quitting else { return }
+        guard !agent.active, !pairing.workflowActive, !setup.busy, !quitting else { return }
         NSApp.activate(ignoringOtherApps: true)
         let confirmation = NSAlert()
         confirmation.messageText = "Enable physical mouse following?"
@@ -125,13 +131,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         confirmation.addButton(withTitle: "Enable Following")
         confirmation.addButton(withTitle: "Cancel")
         guard confirmation.runModal() == .alertFirstButtonReturn,
-              !agent.active, !pairing.busy, !quitting else { return }
+              !agent.active, !pairing.workflowActive, !setup.busy, !quitting else { return }
         pairing.followingWillStart()
         do { try agent.start(config: config) }
         catch {
             let alert = NSAlert()
             alert.messageText = "Could not start the bundled agent"
-            alert.informativeText = "Rebuild the app and select this Mac's existing agent.json. No automatic retry was made."
+            alert.informativeText = "Reopen sloppyMouse and try again. If setup is unavailable, choose Set Up Devices. No automatic retry was made."
             alert.runModal()
         }
     }
@@ -146,9 +152,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         quitting = true
+        setup.shutdown()
         pairing.shutdown()
         agent.stop()
-        return agent.active || pairing.activeChild ? .terminateLater : .terminateNow
+        return agent.active || pairing.activeChild || setup.activeChild ? .terminateLater : .terminateNow
     }
 }
 

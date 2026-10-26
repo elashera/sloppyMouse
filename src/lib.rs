@@ -26,3 +26,5 @@ pub mod pairing {
         anyhow::bail!("{message}")
     }
 }
+
+pub mod setup;

@@ -8,7 +8,8 @@
 | Earlier typing-based mode | One supervised two-Mac trial passed in both directions on 2026-10-23. This is historical protocol 1 evidence, not protocol 2 acceptance. |
 | Robustness | Sleep/wake, network loss, fast reversals and the complete connection-following acceptance matrix remain pending. |
 | Other platforms/transports | No Windows runtime or receiver/Bolt acceptance. |
-| Persistent native code pairing | New source implementation; automated execution, native build and two-Mac acceptance pending. Existing user-reported following success does not validate this new flow. |
+| Persistent native code pairing | Native production build and local installation passed; the user supplied a screenshot of the pairing window after its constraint-order fix. Automated execution and two-Mac acceptance pending. Existing user-reported following success does not validate this new flow. |
+| First-run device assistant | Rust checks including test compilation and native Swift production/app packaging passed. Regression tests are authored but not executed by user instruction. Independent static review found managed-locator and label-bound defects; one correction batch and bounded static recheck resolved both. Swift test sources also compile with explicit testing support, without test execution. No setup UI, hardware discovery/binding or two-Mac trial executed. |
 | Software checks | Dated results below belong to their respective versions. The 2026-10-26 repository review was static; it did not rerun suites or operate hardware. |
 
 For current use, start with [the menu-bar app](menu-bar.md) or [connection-following setup](follow-connection.md). The sections below retain the original observations and their historical limitations; they are not all statements of today's state.

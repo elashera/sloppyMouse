@@ -20,6 +20,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// One bounded local device setup operation from NDJSON stdin; never switches hardware.
+    SetupUi {
+        /// Absolute private managed setup directory; existing bindings are never overwritten.
+        #[arg(long)]
+        store: PathBuf,
+    },
     /// One bounded local pairing UI operation from NDJSON stdin; never switches hardware.
     PairUi {
         /// Absolute private managed profile directory; credentials are never command arguments.
@@ -142,13 +148,18 @@ fn output(value: impl serde::Serialize) -> Result<()> {
     Ok(())
 }
 fn main() {
-    if let Err(error) = run() {
-        eprintln!("error: {error:#}");
+    let command = Cli::parse().command;
+    let setup_ui = matches!(&command, Command::SetupUi { .. });
+    if let Err(error) = run(command) {
+        if !setup_ui {
+            eprintln!("error: {error:#}");
+        }
         std::process::exit(1);
     }
 }
-fn run() -> Result<()> {
-    match Cli::parse().command {
+fn run(command: Command) -> Result<()> {
+    match command {
+        Command::SetupUi { store } => sloppymouse::setup::run_ui(&store),
         Command::PairUi { store } => sloppymouse::pairing::run_ui(&store),
         Command::PairKey { output: path } => {
             agent_config::create_key(&path)?;

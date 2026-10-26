@@ -1,14 +1,13 @@
 import AppKit
 import MenuBarCore
-import UniformTypeIdentifiers
 
 final class PairingWindow: NSWindowController, NSWindowDelegate {
     var onOffer: ((URL, Int) -> Void)?
     var onBrowse: (() -> Void)?
     var onJoin: ((URL, Int, String, String) -> Void)?
     var onCancel: (() -> Void)?
-    private let bindingField = NSTextField(labelWithString: "Choose this Mac's local Bluetooth binding")
-    private let channel = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let bindingField = NSTextField(wrappingLabelWithString: "Set up devices on this Mac before pairing.")
+    private var localChannel = 1
     private let offers = NSPopUpButton(frame: .zero, pullsDown: false)
     private let pin = NSSecureTextField(frame: .zero)
     private let code = NSTextField(labelWithString: "")
@@ -20,8 +19,8 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
     private var discovering = false
     private var pairButton: NSButton!
 
-    init(selection: PairingLocalSelection?) {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 430),
+    init(selection: SetupSelection?) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Pair with Another Mac"
         window.isReleasedWhenClosed = false
@@ -42,17 +41,12 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
             ])
         }
         let intro = NSTextField(wrappingLabelWithString:
-            "Pair once on your local network. Each Mac keeps its own binding and private credentials. Pairing does not enable mouse following.")
+            "Pair once on your local network. Each Mac keeps its own device setup and private credentials. Pairing does not enable mouse following.")
         body.addArrangedSubview(intro)
-        bindingField.lineBreakMode = .byTruncatingMiddle
-        bindingField.setAccessibilityLabel("This Mac's binding file")
-        bindingField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let choose = button("Choose Binding…", #selector(chooseBinding))
-        body.addArrangedSubview(row([bindingField, choose]))
-        channel.addItems(withTitles: ["1", "2", "3"])
-        channel.setAccessibilityLabel("This Mac's mouse channel")
-        controls.append(channel)
-        body.addArrangedSubview(row([NSTextField(labelWithString: "This Mac's mouse channel:"), channel]))
+        intro.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
+        bindingField.setAccessibilityLabel("This Mac's devices and mouse channel")
+        body.addArrangedSubview(bindingField)
+        bindingField.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         body.addArrangedSubview(row([button("Create Code", #selector(createCode)),
                                      button("Find Offers", #selector(findOffers))]))
         code.font = .monospacedDigitSystemFont(ofSize: 26, weight: .medium)
@@ -70,6 +64,7 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
         controls.append(pin)
         pairButton = button("Pair", #selector(join))
         body.addArrangedSubview(offers)
+        offers.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         body.addArrangedSubview(row([pin, pairButton]))
         status.isSelectable = true
         status.setAccessibilityLabel("Pairing status")
@@ -80,9 +75,8 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
         body.addArrangedSubview(cancel)
         if let selection {
             binding = selection.binding
-            bindingField.stringValue = selection.binding.lastPathComponent
-            bindingField.toolTip = selection.binding.path
-            channel.selectItem(at: selection.channel - 1)
+            bindingField.stringValue = selection.summary
+            localChannel = selection.channel
         }
         updateControls()
         window.center()
@@ -125,32 +119,19 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func updateControls() {
-        controls.forEach { $0.isEnabled = !busy }
-        pairButton?.isEnabled = !busy && !sessions.isEmpty
+        controls.forEach { $0.isEnabled = !busy && binding != nil }
+        pairButton?.isEnabled = !busy && binding != nil && !sessions.isEmpty
         if discovering { status.stringValue = "Looking for a code created on the other Mac…" }
     }
 
-    @objc private func chooseBinding() {
-        let panel = NSOpenPanel()
-        panel.title = "Choose this Mac's local binding.json"
-        panel.allowedContentTypes = [.json]
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.showsHiddenFiles = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        binding = url
-        bindingField.stringValue = url.lastPathComponent
-        bindingField.toolTip = url.path
-    }
-
     @objc private func createCode() {
-        guard let binding else { showStatus("Choose this Mac's local binding file first."); return }
-        onOffer?(binding, channel.indexOfSelectedItem + 1)
+        guard let binding else { showStatus("Set up devices on this Mac before pairing."); return }
+        onOffer?(binding, localChannel)
     }
     @objc private func findOffers() { onBrowse?() }
     @objc private func offerSelected() { pin.stringValue = "" }
     @objc private func join() {
-        guard let binding else { showStatus("Choose this Mac's local binding file first."); return }
+        guard let binding else { showStatus("Set up devices on this Mac before pairing."); return }
         let index = offers.indexOfSelectedItem
         guard sessions.indices.contains(index) else { return }
         let entered = pin.stringValue
@@ -158,8 +139,8 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
         guard entered.utf8.count == 8, entered.utf8.allSatisfy({ (48...57).contains($0) }) else {
             showStatus("Enter the 8-digit temporary code shown on the other Mac."); return
         }
-        onJoin?(binding, channel.indexOfSelectedItem + 1, sessions[index], entered)
+        onJoin?(binding, localChannel, sessions[index], entered)
     }
-    @objc private func cancelPairing() { onCancel?() }
+    @objc private func cancelPairing() { onCancel?(); close() }
     func windowShouldClose(_ sender: NSWindow) -> Bool { onCancel?(); return true }
 }

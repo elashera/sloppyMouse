@@ -9,6 +9,63 @@ public final class PairingPreferences {
     public var usesPair: Bool { defaults.bool(forKey: "pairedProfileSelected") && profile != nil }
     public var config: URL? { defaults.string(forKey: "agentConfig").map { URL(fileURLWithPath: $0) } }
 
+    public var localSetup: SetupSelection? {
+        let cached = cachedSetup
+        if let cached, cached.isValid { return cached }
+        // Older app versions retained a pre-pairing locator. Recover only from the
+        // currently selected managed pair, never from an unrelated manual fallback.
+        if let recovered = selectedManagedSetup(labels: cached) {
+            rememberSetup(recovered)
+            return recovered
+        }
+        if defaults.object(forKey: "localDeviceSetup") != nil { return nil }
+        // Non-destructive migration: preserve the selected configuration and all credentials.
+        guard let config, let migrated = SetupSelection.fromLegacyConfig(config) else { return nil }
+        rememberSetup(migrated)
+        return migrated
+    }
+
+    private var cachedSetup: SetupSelection? {
+        defaults.data(forKey: "localDeviceSetup").flatMap { try? JSONDecoder().decode(SetupSelection.self, from: $0) }
+    }
+
+    private func selectedManagedSetup(labels: SetupSelection?) -> SetupSelection? {
+        guard usesPair, let profile, let config,
+              PairingValidation.identifier(profile.lastPathComponent),
+              config.standardizedFileURL == profile.standardizedFileURL.appendingPathComponent("agent.json"),
+              let copied = SetupSelection.fromLegacyConfig(config),
+              copied.binding == profile.standardizedFileURL.appendingPathComponent("binding.json") else { return nil }
+        if let labels, sameDevices(labels.binding, copied.binding) {
+            let named = SetupSelection(binding: copied.binding, channel: copied.channel,
+                                       keyboardLabel: labels.keyboardLabel, mouseLabel: labels.mouseLabel)
+            if named.isValid { return named }
+        }
+        return copied
+    }
+
+    private func sameDevices(_ original: URL, _ copied: URL) -> Bool {
+        if original == copied { return true }
+        func identities(_ url: URL) -> (String, NSDictionary, NSDictionary)? {
+            guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? file.close() }
+            guard let bytes = try? file.read(upToCount: 65537), bytes.count <= 65536,
+                  let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+                  let keyboard = object["keyboard"] as? [String: Any],
+                  let mouse = object["mouse"] as? [String: Any],
+                  let unit = mouse["expected_unit_id"] as? String,
+                  let keyboardSelector = keyboard["selector"] as? NSDictionary,
+                  let mouseSelector = mouse["selector"] as? NSDictionary else { return nil }
+            return (unit.lowercased(), keyboardSelector, mouseSelector)
+        }
+        guard let before = identities(original), let after = identities(copied) else { return false }
+        return before.0 == after.0 && before.1.isEqual(after.1) && before.2.isEqual(after.2)
+    }
+
+    public func rememberSetup(_ selection: SetupSelection) {
+        guard selection.isValid, let data = try? JSONEncoder().encode(selection) else { return }
+        defaults.set(data, forKey: "localDeviceSetup")
+    }
+
     public func remember(_ profile: PairingProfile) {
         // Selection flags may be stale after relaunch. Classify paths, not the flag.
         let previousProfile = self.profile
@@ -22,6 +79,9 @@ public final class PairingPreferences {
         defaults.set(profile.profile.path, forKey: "pairedProfile")
         defaults.set(profile.config.path, forKey: "agentConfig")
         defaults.set(true, forKey: "pairedProfileSelected")
+        // A successful pair owns a private copy; future launches must not depend on
+        // the original setup/legacy file surviving outside the managed profile.
+        if let managed = selectedManagedSetup(labels: cachedSetup) { rememberSetup(managed) }
     }
 
     public func selectManual(_ config: URL) {

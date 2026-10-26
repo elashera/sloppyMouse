@@ -13,12 +13,15 @@ final class PairingCoordinator {
     private var offeredCode: String?
     private var lastSeconds: Int?
     private var finishing = false
+    private var pairedInWindow = false
+    var setupActive: () -> Bool = { false }
     var isFollowing: () -> Bool = { false }
     var onChange: (() -> Void)?
     private(set) var profile: PairingProfile?
     private(set) var status: String?
     var busy: Bool { helper.active || resolving }
     var activeChild: Bool { helper.active }
+    var workflowActive: Bool { busy || window?.window?.isVisible == true }
 
     init(executable: URL, preferences: PairingPreferences) {
         self.preferences = preferences
@@ -52,10 +55,14 @@ final class PairingCoordinator {
         }
     }
 
-    func openWindow() {
-        guard !isFollowing(), !finishing else { return }
-        if let window { window.present(); return }
-        let selection = preferences.config.flatMap(PairingLocalSelection.fromConfig)
+    func openWindow(selection requested: SetupSelection? = nil) {
+        guard !isFollowing(), !setupActive(), !finishing else { return }
+        if let window, window.window?.isVisible == true, requested == nil { window.present(); return }
+        let selection = requested ?? preferences.localSetup
+        guard let selection, selection.isValid else {
+            setStatus("Set up devices on this Mac before pairing."); return
+        }
+        pairedInWindow = false
         let window = PairingWindow(selection: selection)
         self.window = window
         window.onOffer = { [weak self] binding, channel in self?.offer(binding: binding, channel: channel) }
@@ -63,15 +70,19 @@ final class PairingCoordinator {
         window.onJoin = { [weak self] binding, channel, session, code in
             self?.join(binding: binding, channel: channel, session: session, code: code)
         }
-        window.onCancel = { [weak self] in self?.cancel(message: "Cancelled. Previous selection retained. Check both Macs before retrying; forget only a newly saved pair there if needed.") }
+        window.onCancel = { [weak self] in
+            guard let self else { return }
+            self.cancel(message: self.pairedInWindow ? "Pair saved · Following disabled" :
+                "Cancelled. Previous selection retained. Check both Macs before retrying; forget only a newly saved pair there if needed.")
+        }
         window.setBusy(busy)
         window.present()
     }
 
     func loadSaved(select: Bool = false) {
-        guard !busy, !isFollowing(), !finishing, let saved = preferences.profile else { return }
+        guard !busy, !isFollowing(), !setupActive(), !finishing, let saved = preferences.profile else { return }
         guard PairingValidation.profile(saved, store: helper.store) else {
-            setStatus("Saved pair is invalid. Forget it explicitly or choose a manual configuration."); return
+            setStatus("Saved pair is unavailable. Use Set Up Devices to reconnect, or forget the saved pair explicitly."); return
         }
         do {
             try run(.profile(.load, profile: saved), message: "Loading saved pair…") { [weak self] event in
@@ -87,7 +98,7 @@ final class PairingCoordinator {
     }
 
     func prepareForFollowing(_ completion: @escaping (URL) -> Void) {
-        guard !busy, !isFollowing(), !finishing, preferences.usesPair else { return }
+        guard !busy, !isFollowing(), !setupActive(), !finishing, preferences.usesPair else { return }
         guard let profile else {
             setStatus("Saved pair is unavailable. Use Retry / Select Saved Pair, then enable explicitly."); return
         }
@@ -118,14 +129,14 @@ final class PairingCoordinator {
     }
 
     func forget() {
-        guard !busy, !isFollowing(), !finishing, let saved = preferences.profile else { return }
+        guard !busy, !isFollowing(), !setupActive(), !finishing, let saved = preferences.profile else { return }
         guard PairingValidation.profile(saved, store: helper.store) else {
             setStatus("Saved pair locator is invalid. No files were removed."); return
         }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "Forget the saved pair on this Mac?"
-        alert.informativeText = "This removes only this Mac's managed pairing credentials. The other Mac must be forgotten separately. A previous manual configuration, if available, is restored but never enabled."
+        alert.informativeText = "This removes only this Mac's managed pairing credentials. The other Mac must be forgotten separately. A previous configuration, if available, is retained but never enabled."
         alert.addButton(withTitle: "Forget Pair")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -154,7 +165,7 @@ final class PairingCoordinator {
     }
 
     private func browse() {
-        guard !busy, !isFollowing(), !finishing else { return }
+        guard !busy, !isFollowing(), !setupActive(), !finishing else { return }
         _ = nextGeneration()
         window?.clearCode()
         window?.setOffers([])
@@ -163,17 +174,17 @@ final class PairingCoordinator {
     }
 
     private func offer(binding: URL, channel: Int) {
-        guard !busy, !isFollowing(), !finishing else { return }
+        guard !busy, !isFollowing(), !setupActive(), !finishing else { return }
         do {
             discovery.cancelDiscovery()
             window?.setDiscovering(false)
             window?.clearCode()
             try run(.offer(binding: binding, channel: channel), message: "Creating a temporary code…", success: accept)
-        } catch { setStatus("Could not create code. Check this Mac's binding and channel, then retry explicitly.") }
+        } catch { setStatus("Could not create code. Use Set Up Devices to verify this Mac's devices, then retry explicitly.") }
     }
 
     private func join(binding: URL, channel: Int, session: String, code: String) {
-        guard !busy, !isFollowing(), !finishing else { return }
+        guard !busy, !isFollowing(), !setupActive(), !finishing else { return }
         let token = nextGeneration()
         resolving = true
         window?.setDiscovering(false)
@@ -189,7 +200,7 @@ final class PairingCoordinator {
                 do {
                     try self.run(.join(binding: binding, channel: channel, endpoint: endpoint, session: session, code: code),
                                  message: "Authenticating the temporary code…", success: self.accept)
-                } catch { self.setStatus("Could not join. Check the code and local binding; no automatic retry was made.") }
+                } catch { self.setStatus("Could not join. Check the code and use Set Up Devices if needed; no automatic retry was made.") }
             }
             self.changed()
         }
@@ -197,14 +208,15 @@ final class PairingCoordinator {
 
     private func accept(_ event: PairingEvent) {
         guard case .paired(let profile) = event else { return }
+        pairedInWindow = true
         preferences.remember(profile)
         self.profile = profile
         discovery.advertisePair(profile)
-        setStatus("Pair saved. Confirm both Macs show paired before enabling Following. No following was started.")
+        setStatus("Pair saved successfully. Confirm both Macs show paired, close this window, then choose Enable Following. Following is still disabled.")
     }
 
     private func run(_ command: PairingCommand, message: String, success: @escaping (PairingEvent) -> Void) throws {
-        guard !busy, !isFollowing(), !finishing else { throw PairingError.busy }
+        guard !busy, !isFollowing(), !setupActive(), !finishing else { throw PairingError.busy }
         let token = nextGeneration()
         helper.onEvent = { [weak self] event in
             guard let self, self.generation.accepts(token), !self.finishing else { return }

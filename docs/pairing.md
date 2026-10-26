@@ -1,13 +1,13 @@
 # Pair two Macs once
 
-Pairing establishes saved trust between the apps; **it does not enable following or change Bluetooth pairing**. No key file needs to be copied between Macs. This implementation is experimental: build, automated execution and two-Mac acceptance of the new flow are still pending.
+Pairing establishes saved trust between the apps; **it does not enable following or change Bluetooth pairing**. No key file needs to be copied between Macs. This implementation is experimental: the native pairing app has been built locally, but automated execution and two-Mac acceptance of the new flow are still pending.
 
 ## First pairing
 
 Use the updated app on both Macs on the same IPv4 LAN. Allow local-network access through the normal macOS UI if prompted; never disable a firewall or bypass managed-device policy. Stop any terminal agents and disable following before pairing.
 
 1. Open **Pair with Another Mac…** on both Macs.
-2. Check each Mac's **own local binding and mouse channel**. An existing selected `agent.json` supplies these defaults; otherwise choose that Mac's local binding (`mac.json`) and its already-paired mouse channel. Never select the other Mac's binding or infer channels from keyboard profile numbers. See [local binding setup](second-mac.md#2-create-this-macs-binding) if needed.
+2. Complete the [device assistant](menu-bar.md#first-run-setup) if prompted. Choose the keyboard and mouse connected to this Mac; the app verifies the mouse channel and generates local configuration. Repeat on the other Mac after switching the peripherals there. Mouse channels are independent of keyboard profiles. No JSON file is selected or shared.
 3. On the first Mac, choose **Create Code**. Keep its pairing window open.
 4. On the second Mac, click **Find Offers**, select the first Mac's offer and enter its eight-digit code, including leading zeros, then click **Pair**.
 5. Check that **both** apps report the new pairing complete. No mouse switch occurs during these steps.
@@ -17,13 +17,15 @@ The code expires after two minutes and allows one connection attempt. An incorre
 
 ## What persists
 
+The assistant stores private local device setup under `~/Library/Application Support/sloppyMouse/setup/`. Once pairing succeeds, the paired profile contains its own binding copy; the original test/repository file is no longer needed by that new pair. Do not delete application-support data.
+
 The app stores a private local profile under `~/Library/Application Support/sloppyMouse/pairs/`, outside the installed application. It contains a fresh random shared credential, a copy of **this Mac's** binding, follower configuration and peer-discovery identifiers. The temporary code is not the saved credential.
 
 Closing the app, rebooting or replacing the app bundle does not delete this profile. The app remembers it and re-resolves the saved peer's network address before following starts, so an IPv4 address change does not itself require pairing again. Both apps must be open for saved-peer discovery. Following still starts disabled; saved trust is not permission to start moving the mouse automatically.
 
-**Retry / Select Saved Pair** reloads the saved relationship after a temporary failure or manual configuration selection. **Forget Saved Pair…** requires confirmation and removes only this Mac's managed profile. It does not remotely erase the other Mac. To fully remove the relationship, forget it on both Macs. An earlier manual configuration, if retained, is a separate credential and is not revoked by forgetting the new profile.
+**Retry / Select Saved Pair** reloads the saved relationship after a temporary failure. **Forget Saved Pair…** requires confirmation and removes only this Mac's managed profile. It does not remotely erase the other Mac. To fully remove the relationship, forget it on both Macs. An earlier manual configuration, if retained, is a separate credential and is not revoked by forgetting the new profile.
 
-The app never overwrites the original `.local/agent.json`, bindings or key. A retained manual selection can be restored without automatically enabling it. Removing app-support data or forgetting the relationship requires pairing again; changing macOS privacy permissions is a separate matter.
+The app never overwrites the original `.local/agent.json`, bindings or key. An existing legacy selection is retained for compatibility; new app setup uses the assistant. Removing app-support data or forgetting the relationship requires pairing again; changing macOS privacy permissions is a separate matter.
 
 ## If pairing does not finish
 
@@ -31,10 +33,10 @@ The app never overwrites the original `.local/agent.json`, bindings or key. A re
 |---|---|
 | No offer found | Check both apps, an active code window, IPv4 LAN, Bonjour/local-network permission and permitted firewall rules. Discovery does not cross every VLAN/VPN or isolated Wi-Fi network. |
 | Code rejected or expired | Create a new code on the first Mac; enter it once on the other. Do not reuse an old offer. |
-| Device/group/channel mismatch | Check each local binding and the actual mouse channels. The app does not overwrite mismatches or copy remote OS selectors. |
+| Device/group/channel mismatch | Use **Set Up Devices…** on each Mac to select the same physical peripherals on their respective Bluetooth channels, then pair again. The app does not overwrite mismatches or copy remote OS selectors. |
 | Saved peer unavailable | Open its app and retry explicitly. Do not re-pair just because its address changed. |
 | Incomplete/uncertain pairing | Check both Macs. If only one shows the **new** pairing, forget that new pair there before creating another code. Do not delete an unrelated older working configuration. |
-| Managed profile invalid | Do not weaken file permissions or move a different computer's profile into place. Use explicit recovery; old manual setup remains separate. |
+| Managed profile invalid | Do not weaken file permissions or move a different computer's profile into place. Use **Set Up Devices…** and pair again; forget a broken saved pair only explicitly. |
 
 Commitment is local, not a distributed transaction: a last-message failure can leave one Mac with a new profile and the other without confirmation. Failed work never silently changes this app's selected configuration. Private incomplete artifacts may remain after a crash; do not treat their mere existence as an active pair.
 
@@ -51,3 +53,7 @@ Commitment is local, not a distributed transaction: a last-message failure can l
 `sloppymouse pair-ui --store ABSOLUTE_PAIRS_DIRECTORY` is the app's one-operation helper. It consumes one bounded version-1 NDJSON command from a private stdin pipe with `action` set to `offer`, `join`, `load`, `prepare` or `forget`, and emits bounded events using `state`. The UI accepts a successful result only after normal exit with status zero. `offer`/`join` are explicit network actions; `prepare` updates only the managed runtime endpoint, and none of these actions switches hardware.
 
 Keep stdin open for an active operation. Closing it or cancelling terminates the offer. Never place a code or durable credential in arguments, environment variables, shell history or captured logs. The existing `pair-key` and `agent-init` commands remain available for the [manual CLI setup](follow-connection.md); they are not required to transfer a key for the native pairing flow.
+
+## Local setup helper
+
+`sloppymouse setup-ui --store ABSOLUTE_SETUP_DIRECTORY` accepts one bounded version-1 NDJSON request with `action` set to `discover` or `bind`. Discovery lists supported local Bluetooth collections; binding re-enumerates the explicitly selected paths and queries mouse capabilities before creating a new private local configuration. It never sends a host-switch command. The UI adopts the result only after successful exit and validated output; failures retain the previous selection.
