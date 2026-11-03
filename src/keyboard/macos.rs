@@ -1,6 +1,8 @@
 //! IOHID callbacks stay on one run loop. No seizure, key code extraction, or injection.
 #[path = "macos_follow.rs"]
 mod follow;
+#[path = "macos_registry.rs"]
+mod registry;
 use super::{Gate, emit};
 use crate::{
     config::Keyboard,

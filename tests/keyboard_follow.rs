@@ -129,3 +129,24 @@ fn stable_connection_does_not_need_typing_but_requires_settling() {
     guard.presence(2, ms(4500), ms(4600));
     assert!(!guard.stable_presence(ms(9000)));
 }
+
+#[test]
+fn topology_change_invalidates_same_count_and_preserves_settling() {
+    let mut guard = FollowGuard::new(ms(0), ms(0));
+    guard.presence(1, ms(0), ms(0));
+    guard.sample(ms(1000), ms(1000));
+    guard.sample(ms(2000), ms(2000));
+    assert!(guard.stable_presence(ms(2000)));
+    let old_epoch = guard.epoch();
+    guard.topology_changed(ms(2100));
+    assert_eq!(guard.count(), 1);
+    assert!(guard.epoch() > old_epoch);
+    assert!(!guard.stable_presence(ms(4099)));
+    assert!(!guard.activity(ms(2000), ms(2100)));
+    guard.sample(ms(3000), ms(3000));
+    guard.sample(ms(4100), ms(4100));
+    assert!(guard.stable_presence(ms(4100)));
+    // Absence still never creates positive settled presence.
+    guard.presence(0, ms(4200), ms(4200));
+    assert!(!guard.stable_presence(ms(7000)));
+}

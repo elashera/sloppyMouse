@@ -94,8 +94,8 @@ pub fn observe(binding: &Keyboard, seconds: u64) -> Result<()> {
     anyhow::bail!("native observation is implemented only for macOS and Windows");
 }
 
-/// Owned, content-free signals for the experimental follow-when-typing runtime.
-/// An activity signal is physical device activity, never proof of profile intent.
+/// Owned, content-free signals for the connection-follow runtime.
+/// Activity remains a compatibility/diagnostic field; registry following emits no input.
 #[derive(Debug)]
 pub enum NativeSignal {
     Presence { count: usize, epoch: u64 },

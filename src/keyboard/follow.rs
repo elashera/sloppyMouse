@@ -70,6 +70,12 @@ impl FollowGuard {
         discontinuity
     }
 
+    /// A registry topology event invalidates continuity even if a disconnect and
+    /// reconnect finish between snapshots and the final matching count is unchanged.
+    pub fn topology_changed(&mut self, absolute: Duration) {
+        self.invalidate(absolute);
+    }
+
     /// Clean absence/arrival preserves health continuity but restarts quarantine.
     /// Entering or leaving ambiguity invalidates the healthy epoch entirely.
     pub fn presence(&mut self, count: usize, absolute: Duration, continuous: Duration) -> bool {

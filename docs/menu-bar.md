@@ -50,6 +50,8 @@ A transfer attempt is not arrival: the menu only reports verified arrival for a 
 
 ## Recovery and limitations
 
+- Following observes physical keyboard presence through IOKit, not input events, to avoid competing with Karabiner. Two-Mac coexistence still needs [manual acceptance](follow-connection.md#manual-acceptance-still-required). The separate CLI input diagnostic can still conflict with exclusive keyboard access.
+
 - If no supported devices appear, connect them to this Mac over Bluetooth, wake them, and refresh. USB/receiver devices and other keyboard vendors are not certified by this assistant.
 - If verification fails, check the selected devices and macOS permissions, then retry explicitly. Do not create or edit configuration files as a workaround.
 

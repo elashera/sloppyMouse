@@ -1,11 +1,12 @@
 # Hardware and implementation evidence ledger
 
-## Current status — 2026-10-26
+## Current status — 2026-11-03
 
 | Area | Evidence boundary |
 |---|---|
 | Protocol 2 connection-following, no typing | User-reported working after correcting permissions. Not independently traced; direction coverage and timing were not specified. |
 | Earlier typing-based mode | One supervised two-Mac trial passed in both directions on 2026-10-23. This is historical protocol 1 evidence, not protocol 2 acceptance. |
+| Karabiner / presence-only follower | IOKit arrival/termination notifications and fresh physical-service snapshots replace keyboard opening/input callbacks. Compiler/static verification recorded below; no Karabiner, registry lifecycle or two-Mac hardware trial executed. |
 | Robustness | Sleep/wake, network loss, fast reversals and the complete connection-following acceptance matrix remain pending. |
 | Other platforms/transports | No Windows runtime or receiver/Bolt acceptance. |
 | Persistent native code pairing | Native production build and local installation passed; the user supplied a screenshot of the pairing window after its constraint-order fix. Automated execution and two-Mac acceptance pending. Existing user-reported following success does not validate this new flow. |
@@ -119,3 +120,9 @@ Implementation verification results are recorded in the Phase 2 task log. Prior 
 ## Connection-following update (2026-10-23)
 
 User authorized following the bound Keychron connection/reconnection without typing. Peer protocol 2 implements this policy; both Macs must update. Hardware-free regression tests cover no-typing transfers, initial split peripherals, reconnect, stale/ambiguous presence and no retry on the same failed connection. At that update, physical connection-following acceptance was **pending**; earlier typing-based trials did not establish it. The 2026-10-26 user report above adds success evidence without closing independent or robustness acceptance.
+
+## Presence-only follower implementation — 2026-11-03
+
+The follower no longer opens an IOHID keyboard or registers input-value callbacks. The separate diagnostic remains unchanged. Registry identity preserves existing hidapi `DevSrvsID` paths and serial matching, including secondary usage collections. Matching-service ambiguity, notifications without a count change, unavailable snapshots, and clock/session discontinuity are handled conservatively before settled confirmation.
+
+Regression sources cover registry property decoding, serial/path identity, physical Bluetooth versus virtual/USB transport, secondary usage, malformed data, same-count topology replacement, ambiguity and absence. Tests are authored but **not executed**, per user instruction. Native checks/build and independent static review are recorded in `odd/tasks/karabiner-presence.md`; actual device lifecycle and remapping coexistence remain pending. Historical tests below/above do not certify this observer.

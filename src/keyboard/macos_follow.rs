@@ -1,4 +1,4 @@
-//! Content-free native signals; every callback rechecks safety before activity.
+//! Presence-only follow signals from IOKit registry services, never keyboard input.
 use super::*;
 use crate::keyboard::{FollowGuard, NativeSignal};
 use std::sync::{
@@ -10,7 +10,6 @@ use std::sync::{
 #[link(name = "IOKit", kind = "framework")]
 unsafe extern "C" {
     fn IOHIDCheckAccess(request_type: u32) -> u32;
-    fn IOHIDValueGetTimeStamp(value: Hid) -> u64;
 }
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
@@ -70,8 +69,7 @@ impl Timebase {
 }
 
 struct FollowState {
-    binding: Keyboard,
-    devices: HashSet<usize>,
+    devices: HashSet<u64>,
     guard: FollowGuard,
     clock: Timebase,
     signals: SyncSender<NativeSignal>,
@@ -100,7 +98,7 @@ impl FollowState {
         });
     }
 
-    /// Runs in both callbacks and the loop, before consuming queued input.
+    /// Recheck session and clock safety before accepting registry presence.
     fn safety_sample(&mut self) -> Option<(Duration, Duration, Instant)> {
         if self.unhealthy || self.stop.load(Ordering::Acquire) {
             return None;
@@ -122,142 +120,29 @@ impl FollowState {
         (!self.unhealthy).then_some((absolute, continuous, instant))
     }
 
-    fn changed(&mut self, absolute: Duration, continuous: Duration) {
-        if self
+    fn reconcile(
+        &mut self,
+        devices: HashSet<u64>,
+        topology_changed: bool,
+        absolute: Duration,
+        continuous: Duration,
+    ) {
+        let identity_changed = self.devices != devices;
+        if self.ready && (topology_changed || identity_changed) {
+            self.guard.topology_changed(absolute);
+            self.send(NativeSignal::Discontinuity {
+                epoch: self.guard.epoch(),
+            });
+        }
+        self.devices = devices;
+        let changed = self
             .guard
-            .presence(self.devices.len(), absolute, continuous)
-            && self.ready
-        {
+            .presence(self.devices.len(), absolute, continuous);
+        if !self.ready || changed || topology_changed || identity_changed {
             self.presence();
         }
+        self.ready = true;
     }
-}
-
-unsafe extern "C" fn follow_added(context: *mut c_void, result: i32, _: *mut c_void, device: Hid) {
-    let state = unsafe { &mut *context.cast::<FollowState>() };
-    let Some((absolute, continuous, _)) = state.safety_sample() else {
-        return;
-    };
-    if result != 0 || device.is_null() {
-        state.unavailable();
-        return;
-    }
-    let Some(id) = (unsafe { identity(device) }) else {
-        // An unidentifiable manager match cannot safely count as clean absence.
-        state.unavailable();
-        return;
-    };
-    if !state.binding.selector.matches(&id) || !state.devices.insert(device as usize) {
-        return;
-    }
-    unsafe {
-        CFRetain(device.cast());
-    }
-    state.changed(absolute, continuous);
-}
-
-unsafe extern "C" fn follow_removed(
-    context: *mut c_void,
-    result: i32,
-    _: *mut c_void,
-    device: Hid,
-) {
-    let state = unsafe { &mut *context.cast::<FollowState>() };
-    let sample = state.safety_sample();
-    if result != 0 {
-        state.unavailable();
-    }
-    if state.devices.remove(&(device as usize)) {
-        unsafe {
-            CFRelease(device.cast());
-        }
-        if let Some((absolute, continuous, _)) = sample {
-            state.changed(absolute, continuous);
-        }
-    }
-}
-
-unsafe extern "C" fn follow_input(context: *mut c_void, result: i32, _: *mut c_void, value: Hid) {
-    let state = unsafe { &mut *context.cast::<FollowState>() };
-    let Some((absolute, _, instant)) = state.safety_sample() else {
-        return;
-    };
-    if result != 0 || value.is_null() {
-        state.unavailable();
-        return;
-    }
-    if !state.ready || state.guard.count() != 1 {
-        return;
-    }
-    let element = unsafe { IOHIDValueGetElement(value) };
-    if element.is_null() {
-        return;
-    }
-    let device = unsafe { IOHIDElementGetDevice(element) };
-    // Only check page and whether this is nonzero physical activity. Key usage,
-    // text and key values never enter the owned signal or leave this callback.
-    if !state.devices.contains(&(device as usize))
-        || unsafe {
-            IOHIDElementGetUsagePage(element) != 7 || IOHIDValueGetIntegerValue(value) == 0
-        }
-    {
-        return;
-    }
-    let Some(timestamp) = state
-        .clock
-        .duration(unsafe { IOHIDValueGetTimeStamp(value) })
-    else {
-        state.unavailable();
-        return;
-    };
-    if state.guard.activity(timestamp, absolute) {
-        let Some(observed_at) = instant.checked_sub(absolute.saturating_sub(timestamp)) else {
-            state.unavailable();
-            return;
-        };
-        state.send(NativeSignal::Activity {
-            epoch: state.guard.epoch(),
-            observed_at,
-        });
-    }
-}
-
-fn matching(binding: &Keyboard) -> Owned {
-    let entries = [
-        ("VendorID", binding.selector.vendor_id),
-        ("ProductID", binding.selector.product_id),
-        ("DeviceUsagePage", 1),
-        ("DeviceUsage", 6),
-    ];
-    let mut keys = Vec::new();
-    let mut values = Vec::new();
-    for (key, number) in entries {
-        keys.push(string(key));
-        let n = i32::from(number);
-        values.push(Owned(
-            unsafe { CFNumberCreate(ptr::null(), kCFNumberSInt32Type, (&n as *const i32).cast()) }
-                .cast(),
-        ));
-    }
-    if let Some(serial) = &binding.selector.serial {
-        keys.push(string("SerialNumber"));
-        values.push(string(serial));
-    }
-    let key_ptrs: Vec<_> = keys.iter().map(|x| x.0).collect();
-    let value_ptrs: Vec<_> = values.iter().map(|x| x.0).collect();
-    Owned(
-        unsafe {
-            CFDictionaryCreate(
-                ptr::null(),
-                key_ptrs.as_ptr(),
-                value_ptrs.as_ptr(),
-                keys.len() as isize,
-                &kCFTypeDictionaryKeyCallBacks,
-                &kCFTypeDictionaryValueCallBacks,
-            )
-        }
-        .cast(),
-    )
 }
 
 pub fn observe_follow(
@@ -280,16 +165,7 @@ pub fn observe_follow(
     let (absolute, continuous, start) = clock
         .sample()
         .ok_or_else(|| anyhow::anyhow!("invalid monotonic timebase"))?;
-    let manager = Owned(unsafe { IOHIDManagerCreate(ptr::null(), 0) }.cast());
-    ensure!(!manager.0.is_null(), "cannot create IOHIDManager");
-    let manager_ptr = manager.0.cast_mut();
-    let matching = matching(binding);
-    ensure!(
-        !matching.0.is_null(),
-        "cannot create HID matching dictionary"
-    );
     let mut state = Box::new(FollowState {
-        binding: binding.clone(),
         devices: HashSet::new(),
         guard: FollowGuard::new(absolute, continuous),
         clock,
@@ -298,35 +174,26 @@ pub fn observe_follow(
         ready: false,
         unhealthy: false,
     });
-    let context = (&mut *state as *mut FollowState).cast();
-    unsafe {
-        IOHIDManagerSetDeviceMatching(manager_ptr, matching.0.cast());
-        IOHIDManagerRegisterDeviceMatchingCallback(manager_ptr, Some(follow_added), context);
-        IOHIDManagerRegisterDeviceRemovalCallback(manager_ptr, Some(follow_removed), context);
-        IOHIDManagerRegisterInputValueCallback(manager_ptr, Some(follow_input), context);
-    }
-    ensure!(
-        follow_access_allowed(),
-        "follow observation access is unavailable"
-    );
-    let status = unsafe { IOHIDManagerOpen(manager_ptr, 0) };
-    ensure!(status == 0, "{}", open_failure(status));
-    let run_loop = unsafe { CFRunLoopGetCurrent() };
-    unsafe { IOHIDManagerScheduleWithRunLoop(manager_ptr, run_loop, kCFRunLoopDefaultMode) };
+    let mut watcher = registry::Watcher::new(binding)?;
     while start.elapsed() < duration && !state.unhealthy && !state.stop.load(Ordering::Acquire) {
         if state.safety_sample().is_none() {
             break;
         }
         unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, 0) };
-        let Some((absolute, _, observed_at)) = state.safety_sample() else {
+        let observed = watcher
+            .take_changed()
+            .and_then(|changed| registry::snapshot(binding).map(|devices| (changed, devices)));
+        let (changed, devices) = match observed {
+            Ok(snapshot) => snapshot,
+            Err(_) => {
+                state.unavailable();
+                break;
+            }
+        };
+        let Some((absolute, continuous, observed_at)) = state.safety_sample() else {
             break;
         };
-        if !state.ready {
-            // Drain initial matching callbacks before reporting baseline count.
-            // Initial presence is a connection token, not a fabricated key press.
-            state.ready = true;
-            state.presence();
-        }
+        state.reconcile(devices, changed, absolute, continuous);
         if state.guard.stable_presence(absolute) {
             state.send(NativeSignal::StablePresence {
                 epoch: state.guard.epoch(),
@@ -334,16 +201,7 @@ pub fn observe_follow(
             });
         }
     }
-    unsafe {
-        IOHIDManagerUnscheduleFromRunLoop(manager_ptr, run_loop, kCFRunLoopDefaultMode);
-        IOHIDManagerRegisterDeviceMatchingCallback(manager_ptr, None, ptr::null_mut());
-        IOHIDManagerRegisterDeviceRemovalCallback(manager_ptr, None, ptr::null_mut());
-        IOHIDManagerRegisterInputValueCallback(manager_ptr, None, ptr::null_mut());
-        for device in state.devices.drain() {
-            CFRelease((device as Hid).cast());
-        }
-        IOHIDManagerClose(manager_ptr, 0);
-    }
+    drop(watcher);
     ensure!(
         !state.unhealthy,
         "follow observer unavailable or signal channel overflow/disconnection"
@@ -354,23 +212,10 @@ pub fn observe_follow(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inventory::Selector;
     use std::sync::mpsc::{TryRecvError, sync_channel};
 
     fn state(signals: SyncSender<NativeSignal>) -> FollowState {
         FollowState {
-            binding: Keyboard {
-                logical_id: "test-keyboard".into(),
-                selector: Selector {
-                    vendor_id: 0x3434,
-                    product_id: 1,
-                    transport: Transport::Bluetooth,
-                    usage_page: 1,
-                    usage: 6,
-                    serial: Some("test-only".into()),
-                    path: None,
-                },
-            },
             devices: HashSet::new(),
             guard: FollowGuard::new(Duration::ZERO, Duration::ZERO),
             clock: Timebase { numer: 1, denom: 1 },
@@ -429,5 +274,33 @@ mod tests {
         let mut disconnected = state(tx);
         disconnected.presence();
         assert!(disconnected.unhealthy);
+    }
+    #[test]
+    fn snapshots_reject_ambiguity_and_invalidate_identity_replacement_without_activity() {
+        let (tx, rx) = sync_channel(32);
+        let mut state = state(tx);
+        state.ready = false;
+        let at = |ms| Duration::from_millis(ms);
+        state.reconcile(HashSet::from([11]), false, at(0), at(0));
+        state.reconcile(HashSet::from([11]), false, at(1000), at(1000));
+        state.reconcile(HashSet::from([11]), false, at(2000), at(2000));
+        assert!(state.guard.stable_presence(at(2000)));
+        let epoch = state.guard.epoch();
+        state.reconcile(HashSet::from([12]), false, at(2100), at(2100));
+        assert!(state.guard.epoch() > epoch);
+        assert!(!state.guard.stable_presence(at(2100)));
+        let epoch = state.guard.epoch();
+        // A remove/re-add of the same service between snapshots is not continuity.
+        state.reconcile(HashSet::from([12]), true, at(2200), at(2200));
+        assert!(state.guard.epoch() > epoch);
+        state.reconcile(HashSet::from([12, 13]), false, at(2300), at(2300));
+        assert_eq!(state.guard.count(), 2);
+        assert!(!state.guard.stable_presence(at(5000)));
+        state.reconcile(HashSet::new(), false, at(2400), at(2400));
+        assert!(!state.guard.stable_presence(at(5000)));
+        assert!(rx.try_iter().all(|signal| matches!(
+            signal,
+            NativeSignal::Presence { .. } | NativeSignal::Discontinuity { .. }
+        )));
     }
 }

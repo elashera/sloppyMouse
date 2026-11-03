@@ -86,7 +86,7 @@ Stop with Ctrl-C. Without `--execute`, the same flow is a dry-run: `dry_run` is 
 | Observation | Safe next action |
 |---|---|
 | Permission/session error | Check the supported macOS permission UI with your administrator if managed; do not bypass restrictions. Diagnostics alone do not prove the new permission gate passes. |
-| `IOHIDManagerOpen failed (0xe00002c5)` | Another process has seized the keyboard (for example Karabiner-Elements with "Modify events" enabled for it). Release it there; this is not a permission denial. |
+| `IOHIDManagerOpen failed (0xe00002c5)` | This belongs to the input diagnostic or an older follower. The current follower uses presence-only IOKit services and does not open the keyboard. The input diagnostic still requires releasing the keyboard in Karabiner; this is not a permission denial. |
 | `peer_unavailable` | Check both agents, numeric addresses, port and authorized firewall rule. Startup allows at most eight connection attempts, not mouse retries. |
 | Auth/configuration mismatch | Check the same key, group/logical IDs/unit, reciprocal host/channel mapping and matching dry-run/execute flags. |
 | No `baseline_ready` | Check that exactly one Mac can verify control of the bound mouse. Missing/ambiguous observations do not authorize a switch. |
@@ -108,3 +108,17 @@ Keep results in `.local/`, without key contents, typed text, serials or raw devi
 Pure keyboard switch-detection and radio reconnection latency require external/manual markers and further hardware measurement. Do not claim these logs measure them directly. Arrival is request-correlated fresh control of the bound unit/channel, not proof that the request caused the physical change (a concurrent manual switch is observationally indistinguishable).
 
 Remaining acceptance needs individually recorded results for both directions without typing, unchanged startup when co-located, split-startup reconciliation, reconnect without typing, sleep/wake, network loss, destination off and fast reversals. The user-reported success does not establish this full matrix. Tests involving sleep or lock need a separately supervised plan; ordinary use still requires stopping both agents first.
+
+## Karabiner coexistence: presence-only keyboard observation
+
+The macOS follower now watches the bound physical keyboard's IOKit service, without opening the keyboard or subscribing to input values. Karabiner may own keyboard events independently. This is an implementation change, **not yet a verified two-Mac compatibility claim**.
+
+- Arrival/termination notifications invalidate continuity; bounded fresh registry snapshots reconcile current services before settled-presence heartbeats. A failed or malformed snapshot is unavailable, never clean absence. A successful empty lookup is clean absence.
+- Existing local selectors remain valid: serial/path checks, Bluetooth transport, keyboard usage (including secondary usage pairs), and one matching physical service. Karabiner's virtual keyboard is not a substitute.
+- The two-second settling period, sleep/clock discontinuity checks, Input Monitoring/secure-input/console-session gates, authenticated positive destination evidence and prewrite source revalidation remain. Registry observation does not remove all app permission requirements or certify screen-lock detection.
+- A disconnect/reconnect collapsed between snapshots invalidates continuity but does not invent a new arrival token. An already-consumed connection is not retried without an observed absence and new arrival.
+- No pairing, credentials, mouse-control protocol or automatic-start behavior changes. The separate `observe` input diagnostic still uses IOHIDManager and may conflict with Karabiner's exclusive access; it is not a prerequisite for following.
+
+### Manual acceptance still required
+
+With manual recovery available, verify that the actual physical keyboard service disappears on the source and appears on the destination when switching Bluetooth profiles, with Karabiner's modifications enabled. Check both directions, Karabiner restart, wake/reconnect and quick reversals. Confirm normal remapping and no movement from unrelated/virtual keyboards. A Bluetooth pairing record or persistent virtual service is not proof of a live connection. If the physical service stays published while disconnected, stop following: the presence-only assumption is not validated for that device/OS. Do not weaken identity or freshness guards to work around it.
