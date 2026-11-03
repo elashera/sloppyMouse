@@ -43,6 +43,8 @@ final class SetupCoordinator {
 
     func shutdown() { finishing = true; cancel(); window?.close() }
 
+    func refreshPermissions() { window?.refreshPermissions() }
+
     private func scan() {
         guard !helper.active, !finishing, canBegin() else { return }
         window?.setDevices(keyboards: [], mice: [])

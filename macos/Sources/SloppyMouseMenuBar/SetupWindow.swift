@@ -8,6 +8,7 @@ final class SetupWindow: NSWindowController, NSWindowDelegate {
     private let keyboards = NSPopUpButton(frame: .zero, pullsDown: false)
     private let mice = NSPopUpButton(frame: .zero, pullsDown: false)
     private let status = NSTextField(wrappingLabelWithString: "")
+    private let permissionStatus = NSTextField(labelWithString: "")
     private var keyboardDevices: [SetupDevice] = []
     private var mouseDevices: [SetupDevice] = []
     private var scan: NSButton!
@@ -53,19 +54,25 @@ final class SetupWindow: NSWindowController, NSWindowDelegate {
         body.addArrangedSubview(status)
         status.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         status.setAccessibilityLabel("Device setup status")
+        body.addArrangedSubview(permissionStatus)
+        permissionStatus.setAccessibilityLabel("Input Monitoring permission for the menu-bar app")
         let permissions = NSButton(title: "Open Input Monitoring Settings…", target: self, action: #selector(openPermissions))
         body.addArrangedSubview(permissions)
+        addText("This checks the menu-bar app. The bundled agent checks its own access when following starts. After granting access, quit and reopen if macOS asks.", to: body)
         addText("Verification reads your mouse's current channel; it never switches devices. Your setup is saved automatically. Next, pair with your other Mac using a temporary code.", to: body)
         let cancel = NSButton(title: "Not Now", target: self, action: #selector(cancelSetup))
         cancel.keyEquivalent = "\u{1b}"
         body.addArrangedSubview(cancel)
         setDevices(keyboards: [], mice: [])
+        refreshPermissions()
         window.center()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
     func present() { showWindow(nil); NSApp.activate(ignoringOtherApps: true); window?.makeKeyAndOrderFront(nil) }
     func showStatus(_ text: String) { status.stringValue = text }
+    func refreshPermissions() { permissionStatus.stringValue = PermissionAccess.inputMonitoring().title }
+    func windowDidBecomeKey(_ notification: Notification) { refreshPermissions() }
     func setBusy(_ value: Bool) { busy = value; updateControls() }
     func setDevices(keyboards: [SetupDevice], mice: [SetupDevice]) {
         keyboardDevices = keyboards
@@ -113,8 +120,8 @@ final class SetupWindow: NSWindowController, NSWindowDelegate {
         onContinue?(keyboardDevices[keyboardIndex], mouseDevices[mouseIndex])
     }
     @objc private func openPermissions() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") else { return }
-        NSWorkspace.shared.open(url)
+        PermissionAccess.open(.inputMonitoring)
+        refreshPermissions()
     }
     @objc private func cancelSetup() { onCancel?(); close() }
     func windowShouldClose(_ sender: NSWindow) -> Bool { onCancel?(); return true }

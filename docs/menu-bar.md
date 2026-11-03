@@ -16,6 +16,16 @@ Successful setup is remembered. **Set Up Devices…** lets you return to device 
 
 Existing selected configurations and saved pairs are preserved; they are not overwritten or deleted during onboarding. Advanced CLI configuration remains available for contributors, but the normal app has no JSON file picker.
 
+## Permissions
+
+The menu and setup assistant show **Input Monitoring (app)** as Granted, Not granted, Not requested, or Unknown. Click the menu status or **Open Input Monitoring Settings…** to go directly to **System Settings → Privacy & Security → Input Monitoring**. If this app has not requested access yet, that explicit action also invokes macOS's normal consent prompt. Permissions are never requested just by checking the status.
+
+Status refreshes when opening the menu, returning to the app, or choosing **Refresh Permission Status**. Allow sloppyMouse in Settings; if macOS asks you to quit and reopen, follow that instruction before enabling following again. Granting permission never starts following automatically.
+
+This status checks the menu-bar process, not the bundled Rust agent. The agent retains its own permission and device guards: app permission is not proof of helper access or hardware readiness. Exclusive keyboard access by another app is not a permission denial.
+
+On macOS 15+, **Local Network: Check in Settings…** opens the separate network permission page. No Granted/Denied badge is invented: [Apple documents that there is no general API for querying local-network access](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy). No extra network probe is started. If a settings shortcut is unavailable, navigate manually to Privacy & Security and the named page.
+
 ## Build and open
 
 On macOS 13 or later with Swift 5.9+ and the existing Rust toolchain:

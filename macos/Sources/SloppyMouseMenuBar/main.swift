@@ -3,7 +3,7 @@ import MenuBarCore
 
 // Native menu-bar controls: status first, explicit action second, setup and exit last.
 // System menus own typography, contrast, keyboard navigation and light/dark appearance.
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var item: NSStatusItem!
     private var timer: Timer?
     private var statusRow: NSMenuItem!
@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pairingRow: NSMenuItem!
     private var savedPairRow: NSMenuItem!
     private var forgetPairRow: NSMenuItem!
+    private var permissionRow: NSMenuItem!
     private var quitting = false
     private let preferences = PairingPreferences()
     private var helperExecutable: URL {
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName: "computermouse", accessibilityDescription: "sloppyMouse")
         let menu = NSMenu()
+        menu.delegate = self
         item.menu = menu
         statusRow = add("Disabled", action: nil, to: menu)
         menu.addItem(.separator())
@@ -41,6 +43,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         savedPairRow = add("Retry / Select Saved Pair", action: #selector(selectSavedPair), to: menu)
         forgetPairRow = add("Forget Saved Pair…", action: #selector(forgetSavedPair), to: menu)
         configRow = add("Set Up Devices…", action: #selector(setUpDevices), to: menu)
+        menu.addItem(.separator())
+        permissionRow = add("Input Monitoring (app): Unknown", action: #selector(openInputMonitoring), to: menu)
+        permissionRow.toolTip = "Click to open Input Monitoring settings. This checks the menu-bar app, not the bundled agent."
+        if #available(macOS 15, *) {
+            let network = add("Local Network: Check in Settings…", action: #selector(openLocalNetwork), to: menu)
+            network.toolTip = "macOS does not provide a general permission-status check. Open Privacy & Security → Local Network."
+        }
+        add("Refresh Permission Status", action: #selector(refreshPermissions), to: menu)
         add("Setup and Recovery Help", action: #selector(help), to: menu)
         menu.addItem(.separator())
         add("Quit sloppyMouse", action: #selector(quit), to: menu).keyEquivalent = "q"
@@ -57,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.pairing.openWindow(selection: selection)
         }
         refresh()
+        refreshPermissions()
         if preferences.localSetup == nil { setup.openWindow() }
         else if preferences.config == nil { pairing.openWindow() }
         else { pairing.loadSaved() }
@@ -75,6 +86,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timer = poller
         RunLoop.main.add(poller, forMode: .common)
     }
+
+    func menuWillOpen(_ menu: NSMenu) { refreshPermissions() }
+    func applicationDidBecomeActive(_ notification: Notification) { refreshPermissions() }
+
+    @objc private func refreshPermissions() {
+        permissionRow?.title = PermissionAccess.inputMonitoring().title + " — Settings…"
+        setup.refreshPermissions()
+    }
+
+    @objc private func openInputMonitoring() {
+        PermissionAccess.open(.inputMonitoring)
+        refreshPermissions()
+    }
+
+    @objc private func openLocalNetwork() { PermissionAccess.open(.localNetwork) }
 
     private func refresh() {
         guard item != nil else { return }
