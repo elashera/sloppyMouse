@@ -1,17 +1,16 @@
 # Pair two Macs once
 
-Pairing establishes saved trust between the apps; **it does not enable following or change Bluetooth pairing**. No key file needs to be copied between Macs. This implementation is experimental: the native pairing app has been built locally, but automated execution and two-Mac acceptance of the new flow are still pending.
+Pairing establishes saved trust between the apps and never changes Bluetooth pairing. The app's **Create Code & Connect** / **Pair & Connect** actions explicitly start mouse following after successful pairing; the underlying CLI pairing protocol remains non-switching. No key file needs to be copied between Macs. This implementation is experimental: the native pairing app has been built locally, but automated execution and two-Mac acceptance of the new flow are still pending.
 
 ## First pairing
 
 Use the updated app on both Macs on the same IPv4 LAN. Allow local-network access through the normal macOS UI if prompted; never disable a firewall or bypass managed-device policy. Stop any terminal agents and disable following before pairing.
 
-1. Open **Pair with Another Mac…** on both Macs.
+1. Choose **Connect** on both Macs (or **Connection Options → Change Mac…** to replace a pair).
 2. Complete the [device assistant](menu-bar.md#first-run-setup) if prompted. Choose the keyboard and mouse connected to this Mac; the app verifies the mouse channel and generates local configuration. Repeat on the other Mac after switching the peripherals there. Mouse channels are independent of keyboard profiles. No JSON file is selected or shared.
-3. On the first Mac, choose **Create Code**. Keep its pairing window open.
-4. On the second Mac, click **Find Offers**, select the first Mac's offer and enter its eight-digit code, including leading zeros, then click **Pair**.
-5. Check that **both** apps report the new pairing complete. No mouse switch occurs during these steps.
-6. Close the pairing window. When ready, enable and confirm **Enable Following…** separately on both Macs, with the physical switch/trackpad available.
+3. On the first Mac, choose **Create Code & Connect**. Keep its pairing window open.
+4. On the second Mac, click **Find Offers**, select the first Mac's offer and enter its eight-digit code, including leading zeros, then click **Pair & Connect**.
+5. Successful pairing closes the window and connects automatically, as stated above the pairing buttons. The mouse can now follow the keyboard; keep the physical switch/trackpad available. There is no separate Enable Following action. If connection fails, the pair remains saved: choose Connect again, not a new pairing code.
 
 The code expires after two minutes and allows one connection attempt. An incorrect code, interruption or malformed attempt ends that offer; start a fresh code explicitly. Discovery names are only hints, not trusted identities. Do not send codes through public chat or retain helper output in logs.
 
@@ -21,9 +20,9 @@ The assistant stores private local device setup under `~/Library/Application Sup
 
 The app stores a private local profile under `~/Library/Application Support/sloppyMouse/pairs/`, outside the installed application. It contains a fresh random shared credential, a copy of **this Mac's** binding, follower configuration and peer-discovery identifiers. The temporary code is not the saved credential.
 
-Closing the app, rebooting or replacing the app bundle does not delete this profile. The app remembers it and re-resolves the saved peer's network address before following starts, so an IPv4 address change does not itself require pairing again. Both apps must be open for saved-peer discovery. Following still starts disabled; saved trust is not permission to start moving the mouse automatically.
+Closing the app, rebooting or replacing the app bundle does not delete this profile. The app remembers it and re-resolves the saved peer's network address before following starts, so an IPv4 address change does not itself require pairing again. Both apps must be open for saved-peer discovery. Launching the app still does not start following. After reboot, open both apps and click **Connect** on each; there is no login item or automatic session restoration.
 
-**Retry / Select Saved Pair** reloads the saved relationship after a temporary failure. **Forget Saved Pair…** requires confirmation and removes only this Mac's managed profile. It does not remotely erase the other Mac. To fully remove the relationship, forget it on both Macs. An earlier manual configuration, if retained, is a separate credential and is not revoked by forgetting the new profile.
+**Connect** reloads and resolves the saved relationship after a temporary failure. **Connection Options → Select Saved Pair** only selects a retained pair without connecting. **Connection Options → Forget Pair…** requires confirmation and removes only this Mac's managed profile. It does not remotely erase the other Mac. To fully remove the relationship, forget it on both Macs. An earlier manual configuration, if retained, is a separate credential and is not revoked by forgetting the new profile.
 
 The app never overwrites the original `.local/agent.json`, bindings or key. An existing legacy selection is retained for compatibility; new app setup uses the assistant. Removing app-support data or forgetting the relationship requires pairing again; changing macOS privacy permissions is a separate matter.
 

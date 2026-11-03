@@ -17,6 +17,7 @@ final class PairingCoordinator {
     var setupActive: () -> Bool = { false }
     var isFollowing: () -> Bool = { false }
     var onChange: (() -> Void)?
+    var onPaired: (() -> Void)?
     private(set) var profile: PairingProfile?
     private(set) var status: String?
     var busy: Bool { helper.active || resolving }
@@ -79,28 +80,29 @@ final class PairingCoordinator {
         window.present()
     }
 
-    func loadSaved(select: Bool = false) {
-        guard !busy, !isFollowing(), !setupActive(), !finishing, let saved = preferences.profile else { return }
+    func loadSaved(select: Bool = false, completion: ((Bool) -> Void)? = nil) {
+        guard !busy, !isFollowing(), !setupActive(), !finishing, let saved = preferences.profile else { completion?(false); return }
         guard PairingValidation.profile(saved, store: helper.store) else {
-            setStatus("Saved pair is unavailable. Use Set Up Devices to reconnect, or forget the saved pair explicitly."); return
+            setStatus("Saved pair is unavailable. Use Connection Options to change Mac or forget the pair."); completion?(false); return
         }
         do {
-            try run(.profile(.load, profile: saved), message: "Loading saved pair…") { [weak self] event in
+            try run(.profile(.load, profile: saved), message: "Loading saved pair…", failure: { completion?(false) }) { [weak self] event in
                 guard let self, case .profile(let profile) = event, profile.profile == saved else {
-                    self?.setStatus("Saved pair validation failed. No configuration was changed."); return
+                    self?.setStatus("Saved pair validation failed. No configuration was changed."); completion?(false); return
                 }
                 self.profile = profile
                 if select { self.preferences.selectSaved(profile) }
                 self.discovery.advertisePair(profile)
-                self.setStatus("Pair saved · Following remains disabled")
+                self.setStatus("Pair saved · Click Connect on both Macs")
+                completion?(true)
             }
-        } catch { setStatus("Could not load saved pair. Retry explicitly; no configuration was changed.") }
+        } catch { setStatus("Could not load saved pair. Retry Connect; no configuration was changed."); completion?(false) }
     }
 
-    func prepareForFollowing(_ completion: @escaping (URL) -> Void) {
-        guard !busy, !isFollowing(), !setupActive(), !finishing, preferences.usesPair else { return }
+    func prepareForFollowing(_ completion: @escaping (URL?) -> Void) {
+        guard !busy, !isFollowing(), !setupActive(), !finishing, preferences.usesPair else { completion(nil); return }
         guard let profile else {
-            setStatus("Saved pair is unavailable. Use Retry / Select Saved Pair, then enable explicitly."); return
+            setStatus("Saved pair is unavailable. Retry Connect or choose Change Mac."); completion(nil); return
         }
         let token = nextGeneration()
         resolving = true
@@ -111,18 +113,19 @@ final class PairingCoordinator {
             self.resolving = false
             switch result {
             case .failure:
-                self.setStatus("Saved peer unavailable or no IPv4 address. Open the app on both Macs and retry Enable Following.")
+                self.setStatus("Saved Mac unavailable. Open the app on both Macs on the same network, then retry Connect.")
+                completion(nil)
             case .success(let endpoint):
                 do {
                     try self.run(.profile(.prepare, profile: profile.profile, endpoint: endpoint),
-                                 message: "Preparing saved peer address…") { [weak self] event in
+                                 message: "Preparing saved peer address…", failure: { completion(nil) }) { [weak self] event in
                         guard let self, case .prepared(let config) = event, config == profile.config else {
-                            self?.setStatus("Prepared configuration was rejected. Following remains disabled."); return
+                            self?.setStatus("Prepared configuration was rejected. Not connected."); completion(nil); return
                         }
-                        self.setStatus("Saved peer resolved · confirmation required")
+                        self.setStatus("Saved Mac found · Connecting…")
                         completion(config)
                     }
-                } catch { self.setStatus("Could not prepare saved peer. Following remains disabled; retry explicitly.") }
+                } catch { self.setStatus("Could not prepare saved Mac. Retry Connect."); completion(nil) }
             }
             self.changed()
         }
@@ -151,8 +154,10 @@ final class PairingCoordinator {
         } catch { setStatus("Could not forget saved pair. Previous selection was retained; retry explicitly.") }
     }
 
+    func cancelConnection() { cancel(message: "Paused · Pair saved") }
+
     func followingWillStart() {
-        cancel(message: "Following selected. Disable Following before pairing again.")
+        cancel(message: "Connecting · Pause before changing Mac.")
         window?.close()
     }
 
@@ -212,10 +217,13 @@ final class PairingCoordinator {
         preferences.remember(profile)
         self.profile = profile
         discovery.advertisePair(profile)
-        setStatus("Pair saved successfully. Confirm both Macs show paired, close this window, then choose Enable Following. Following is still disabled.")
+        setStatus("Pair saved · Connecting…")
+        // Pairing buttons explicitly authorize this handoff. Launch/load never do.
+        window?.close()
+        onPaired?()
     }
 
-    private func run(_ command: PairingCommand, message: String, success: @escaping (PairingEvent) -> Void) throws {
+    private func run(_ command: PairingCommand, message: String, failure: (() -> Void)? = nil, success: @escaping (PairingEvent) -> Void) throws {
         guard !busy, !isFollowing(), !setupActive(), !finishing else { throw PairingError.busy }
         let token = nextGeneration()
         helper.onEvent = { [weak self] event in
@@ -240,6 +248,7 @@ final class PairingCoordinator {
             case .success(let event): success(event)
             case .failure:
                 self.setStatus("Operation did not complete. Previous selection was retained. Check both Macs: if only the new pair succeeded there, forget that new pair there before creating a fresh code. No automatic retry was made.")
+                failure?()
             }
             self.changed()
         }

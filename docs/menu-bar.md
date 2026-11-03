@@ -10,7 +10,7 @@ Open the app on each Mac. The assistant discovers supported **Bluetooth Keychron
 2. Select the keyboard and mouse explicitly. Refresh if a device was asleep or disconnected. Multiple devices are never silently treated as the same physical unit.
 3. Continue to verify the mouse and save devices. The app queries its identity, switching capability and current mouse channel without switching it. It generates private local configuration automatically.
 4. Continue to [code pairing](pairing.md), repeating setup on the other Mac with its own Bluetooth channel. No configuration file is transferred.
-5. After both apps confirm pairing, enable following separately, with manual recovery available.
+5. The pairing actions explicitly connect when pairing succeeds. Keep a trackpad and the physical switch available: the mouse can now follow the keyboard. There is no separate Enable Following step.
 
 Successful setup is remembered. **Set Up Devices…** lets you return to device selection when a device changes or a local identifier becomes stale. Missing or invalid saved setup returns you to the assistant. A cancelled or failed replacement does not change the currently selected working pair.
 
@@ -50,11 +50,15 @@ Interrupted builds can leave a `.local/macos-install.lock` or `.local/macos-dev.
 
 ## Use
 
-1. Open the mouse icon in the menu bar. The app always opens **Disabled**.
-2. Use the saved pair or **Pair with Another Mac…**. If local setup is missing, the assistant guides device selection first. **Set Up Devices…** explicitly starts reconfiguration; managed setup and pairing store private internal files.
-3. Stop terminal agents manually first. Keep a trackpad and the physical mouse switch available. **Enable Following…** asks for confirmation before starting the bundled agent with `--execute`. Start the other Mac too; existing startup retries remain bounded.
+1. Open the mouse icon in the menu bar. Launch never starts following automatically.
+2. Choose **Connect** on both Macs. A saved pair is loaded and its current local-network address resolved automatically. Without a configuration, Connect opens the device/pairing assistant. **Create Code & Connect** and **Pair & Connect** explicitly authorize connecting after successful pairing.
+3. Connect activates mouse following without a second confirmation. Stop terminal agents manually first and keep a trackpad and the physical mouse switch available. The bundled agent still enforces the existing permission, identity and authenticated-peer guards.
 4. Connected means authenticated, **not** ready. The baseline identifies the mouse owner. A stable keyboard connection selects the destination without typing. Follow the [two-Mac procedure](follow-connection.md).
-5. **Disable Following** terminates only this app's child. The app shows stopping until exit is observed. **Quit sloppyMouse** also cancels discovery and waits for its owned follower/setup/pairing helper to stop.
+5. **Pause** cancels a pending connection or terminates only this app's agent. Late preparation results cannot start a paused session. The app waits for child exit before allowing another connection. **Quit sloppyMouse** also cancels pending work and waits for its owned children.
+
+**Connection Options** contains **Change Mac…**, **Select Saved Pair**, **Forget Pair…** and **Set Up Devices…**. Selecting a saved pair or opening settings never starts following. Legacy manually selected configurations remain supported by Connect.
+
+Pairing credentials survive app closure, reboot and app updates because they live in Application Support. After reboot, open both apps and choose Connect on each; no pairing code is needed again. There is no login item, persisted connection intent or automatic reconnect after failure. A failed connection retains the saved pair and requires another explicit Connect.
 
 A transfer attempt is not arrival: the menu only reports verified arrival for a `mouse_arrival_confirmed` event with `locally_verified: true`. Unknown events cannot establish readiness. The app never stores raw events, key values, or raw error logs.
 

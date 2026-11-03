@@ -22,7 +22,7 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
     init(selection: SetupSelection?) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Pair with Another Mac"
+        window.title = "Connect to Another Mac"
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
@@ -41,13 +41,13 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
             ])
         }
         let intro = NSTextField(wrappingLabelWithString:
-            "Pair once on your local network. Each Mac keeps its own device setup and private credentials. Pairing does not enable mouse following.")
+            "Pair once on your local network. Creating or accepting a code will connect this Mac when pairing finishes: the mouse will follow the keyboard. Keep a trackpad available and stop any terminal agent first. Sessions last up to 12 hours.")
         body.addArrangedSubview(intro)
         intro.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         bindingField.setAccessibilityLabel("This Mac's devices and mouse channel")
         body.addArrangedSubview(bindingField)
         bindingField.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
-        body.addArrangedSubview(row([button("Create Code", #selector(createCode)),
+        body.addArrangedSubview(row([button("Create Code & Connect", #selector(createCode)),
                                      button("Find Offers", #selector(findOffers))]))
         code.font = .monospacedDigitSystemFont(ofSize: 26, weight: .medium)
         code.isSelectable = true
@@ -62,7 +62,7 @@ final class PairingWindow: NSWindowController, NSWindowDelegate {
         pin.setAccessibilityLabel("Temporary code from the other Mac")
         pin.widthAnchor.constraint(equalToConstant: 260).isActive = true
         controls.append(pin)
-        pairButton = button("Pair", #selector(join))
+        pairButton = button("Pair & Connect", #selector(join))
         body.addArrangedSubview(offers)
         offers.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
         body.addArrangedSubview(row([pin, pairButton]))

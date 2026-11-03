@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var forgetPairRow: NSMenuItem!
     private var permissionRow: NSMenuItem!
     private var quitting = false
+    private var connection = ConnectionIntent()
     private let preferences = PairingPreferences()
     private var helperExecutable: URL {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/sloppymouse")
@@ -36,13 +37,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        statusRow = add("Disabled", action: nil, to: menu)
+        statusRow = add("Paused", action: nil, to: menu)
         menu.addItem(.separator())
-        toggleRow = add("Enable Following…", action: #selector(toggleFollowing), to: menu)
-        pairingRow = add("Pair with Another Mac…", action: #selector(openPairing), to: menu)
-        savedPairRow = add("Retry / Select Saved Pair", action: #selector(selectSavedPair), to: menu)
-        forgetPairRow = add("Forget Saved Pair…", action: #selector(forgetSavedPair), to: menu)
-        configRow = add("Set Up Devices…", action: #selector(setUpDevices), to: menu)
+        toggleRow = add("Connect", action: #selector(toggleConnection), to: menu)
+        toggleRow.toolTip = "Connect on both Macs to make the mouse follow the keyboard. Keep a trackpad available; stop any terminal agent first."
+        let options = NSMenu()
+        let optionsRow = add("Connection Options", action: nil, to: menu)
+        optionsRow.isEnabled = true
+        optionsRow.submenu = options
+        pairingRow = add("Change Mac…", action: #selector(openPairing), to: options)
+        savedPairRow = add("Select Saved Pair", action: #selector(selectSavedPair), to: options)
+        forgetPairRow = add("Forget Pair…", action: #selector(forgetSavedPair), to: options)
+        configRow = add("Set Up Devices…", action: #selector(setUpDevices), to: options)
         menu.addItem(.separator())
         permissionRow = add("Input Monitoring (app): Unknown", action: #selector(openInputMonitoring), to: menu)
         permissionRow.toolTip = "Click to open Input Monitoring settings. This checks the menu-bar app, not the bundled agent."
@@ -57,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pairing.isFollowing = { [weak self] in self?.agent.active ?? false }
         pairing.setupActive = { [weak self] in self?.setup.busy ?? false }
         pairing.onChange = { [weak self] in self?.refresh() }
+        pairing.onPaired = { [weak self] in self?.connectSaved() }
         setup.canBegin = { [weak self] in
             guard let self else { return false }
             return !self.quitting && !self.agent.active && !self.pairing.workflowActive
@@ -106,9 +113,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard item != nil else { return }
         let status = agent.active ? agent.status.text : (setup.busy ? (setup.status ?? "Setting up devices…") : (pairing.status ?? setup.status ?? agent.status.text))
         item.button?.toolTip = "sloppyMouse — \(status)"
-        statusRow.title = String(status.prefix(100))
-        toggleRow.title = agent.active ? "Disable Following" : "Enable Following…"
-        toggleRow.isEnabled = !quitting && !pairing.workflowActive && !setup.busy && !agent.stopping && (agent.active || config != nil)
+        statusRow.title = status == "Disabled" ? "Paused · Click Connect on both Macs" : String(status.prefix(100))
+        toggleRow.title = agent.active || connection.pending ? "Pause" : "Connect"
+        toggleRow.isEnabled = !quitting && !agent.stopping && (agent.active || connection.pending || (!pairing.workflowActive && !setup.busy))
         pairingRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy
         savedPairRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy && preferences.profile != nil
         forgetPairRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy && preferences.profile != nil
@@ -138,32 +145,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectSavedPair() { pairing.loadSaved(select: true) }
     @objc private func forgetSavedPair() { pairing.forget() }
 
-    @objc private func toggleFollowing() {
-        if agent.active { agent.stop(); return }
+    @objc private func toggleConnection() {
+        if agent.active { connection.cancel(); agent.stop(); return }
+        if connection.pending {
+            connection.cancel()
+            pairing.cancelConnection()
+            refresh()
+            return
+        }
         guard !pairing.workflowActive, !setup.busy, !quitting else { return }
         if preferences.usesPair {
-            pairing.prepareForFollowing { [weak self] config in self?.confirmAndStart(config: config) }
+            connectSaved()
         } else if let config {
-            confirmAndStart(config: config)
+            // Preserve explicitly selected legacy configurations.
+            startConnection(config: config)
+        } else if preferences.localSetup == nil {
+            setup.openWindow()
+        } else {
+            pairing.openWindow()
         }
     }
 
-    private func confirmAndStart(config: URL) {
+    private func connectSaved() {
         guard !agent.active, !pairing.workflowActive, !setup.busy, !quitting else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        let confirmation = NSAlert()
-        confirmation.messageText = "Enable physical mouse following?"
-        confirmation.informativeText = "Stop any terminal agent first. Keep the mouse's physical switch and a trackpad available. Start the other Mac too. This session lasts up to 12 hours; failures require manual restart."
-        confirmation.addButton(withTitle: "Enable Following")
-        confirmation.addButton(withTitle: "Cancel")
-        guard confirmation.runModal() == .alertFirstButtonReturn,
-              !agent.active, !pairing.workflowActive, !setup.busy, !quitting else { return }
+        let token = connection.begin()
+        pairing.loadSaved { [weak self] loaded in
+            guard let self, self.connection.accepts(token), !self.quitting else { return }
+            guard loaded else { _ = self.connection.finish(token); self.refresh(); return }
+            self.pairing.prepareForFollowing { [weak self] config in
+                guard let self, self.connection.finish(token), !self.quitting else { return }
+                if let config { self.startConnection(config: config) }
+                self.refresh()
+            }
+        }
+        refresh()
+    }
+
+    private func startConnection(config: URL) {
+        guard !agent.active, !pairing.workflowActive, !setup.busy, !quitting else { return }
         pairing.followingWillStart()
         do { try agent.start(config: config) }
         catch {
+            pairing.followingDidStop("Could not connect · Check setup and permissions, then retry Connect")
             let alert = NSAlert()
-            alert.messageText = "Could not start the bundled agent"
-            alert.informativeText = "Reopen sloppyMouse and try again. If setup is unavailable, choose Set Up Devices. No automatic retry was made."
+            alert.messageText = "Could not connect"
+            alert.informativeText = "Reopen sloppyMouse and try again. If setup is unavailable, choose Connection Options → Set Up Devices. No automatic retry was made."
             alert.runModal()
         }
     }
@@ -178,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         quitting = true
+        connection.cancel()
         setup.shutdown()
         pairing.shutdown()
         agent.stop()
