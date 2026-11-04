@@ -21,7 +21,10 @@ public struct AgentStatus {
             pending.removeSubrange(...end)
             switch event {
             case "agent_start": text = "Starting · waiting for peer"
-            case "peer_unavailable": text = "Peer unavailable · start the other Mac"
+            case "peer_unavailable": text = "Waiting for the other Mac · reconnecting automatically"
+            case "session_suspended": text = "Session unavailable · waiting to resume"
+            case "reconnecting": text = "Connection interrupted · reconnecting automatically"
+            case "recovery_waiting": text = "Recovery · place keyboard and mouse on the same Mac"
             case "peer_authenticated": text = "Connected · waiting for baseline"
             case "baseline_ready": text = "Following enabled"
             case "follow_requested", "source_attempt_observed", "switch_attempt":

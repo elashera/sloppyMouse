@@ -103,6 +103,7 @@ pub enum NativeSignal {
     StablePresence { epoch: u64, observed_at: Instant },
     Discontinuity { epoch: u64 },
     Unavailable,
+    SessionSuspended,
 }
 
 /// Checks public permission/session APIs without requesting permission.

@@ -104,7 +104,8 @@ impl FollowState {
             return None;
         }
         if !follow_access_allowed() {
-            self.unavailable();
+            self.send(NativeSignal::SessionSuspended);
+            self.unhealthy = true;
             return None;
         }
         let Some((absolute, continuous, instant)) = self.clock.sample() else {
@@ -152,7 +153,7 @@ pub fn observe_follow(
     stop: Arc<AtomicBool>,
 ) -> Result<()> {
     if !follow_access_allowed() {
-        let _ = signals.try_send(NativeSignal::Unavailable);
+        let _ = signals.try_send(NativeSignal::SessionSuspended);
         anyhow::bail!(
             "follow observation requires granted Input Monitoring, no secure input, and an interactive console session; run unlocked and respect corporate policy"
         );

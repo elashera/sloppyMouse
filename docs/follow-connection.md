@@ -122,3 +122,19 @@ The macOS follower now watches the bound physical keyboard's IOKit service, with
 ### Manual acceptance still required
 
 With manual recovery available, verify that the actual physical keyboard service disappears on the source and appears on the destination when switching Bluetooth profiles, with Karabiner's modifications enabled. Check both directions, Karabiner restart, wake/reconnect and quick reversals. Confirm normal remapping and no movement from unrelated/virtual keyboards. A Bluetooth pairing record or persistent virtual service is not proof of a live connection. If the physical service stays published while disconnected, stop following: the presence-only assumption is not validated for that device/OS. Do not weaken identity or freshness guards to work around it.
+
+### Interrupted sessions
+
+The follower now waits for its peer for the remaining session lifetime instead
+of exiting after eight connection attempts. Transport loss, unsafe session access,
+and stale exchange timing discard the link and reconnect with fresh authentication
+and observation. Pause and Quit still terminate the owned agent; the 12-hour
+session limit remains unchanged.
+
+After an interrupted established session, automatic writes are blocked until fresh
+observations show keyboard and mouse together on exactly one Mac. If a transfer
+was interrupted with peripherals split, restore them manually first. Recovery
+never retries an uncertain mouse write. Invalid application frames remain fatal.
+
+This recovery has compile/static checks only; physical lock/unlock and sleep/wake
+acceptance remains pending. Both Macs need the updated runtime.

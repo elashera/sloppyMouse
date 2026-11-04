@@ -171,6 +171,10 @@ impl Observed {
                     self.last_activity = None;
                     self.last_presence = None;
                 }
+                Ok(NativeSignal::SessionSuspended) => {
+                    self.snapshot.count = None;
+                    return Err(Interrupted.into());
+                }
                 Ok(NativeSignal::Unavailable) | Err(TryRecvError::Disconnected) => {
                     self.snapshot.count = None;
                     anyhow::bail!("keyboard observer unavailable; no automatic switch authorized");
@@ -199,6 +203,15 @@ fn milliseconds(start: Instant) -> u64 {
     start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64
 }
 
+#[derive(Debug)]
+struct Interrupted;
+impl std::fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "connection interrupted; fresh baseline required")
+    }
+}
+impl std::error::Error for Interrupted {}
+
 pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Result<()> {
     ensure!(
         cfg!(target_os = "macos"),
@@ -215,17 +228,22 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
         json!({"event":"agent_start","mode":"follow_on_connection","execute":execute,"host":binding.local_host,"requires_fresh_baseline":true}),
     )?;
     // Connection attempts, not switch retries. Every new link starts with no owner.
-    for attempt in 1..=8 {
+    let mut recovering = false;
+    loop {
         if started.elapsed() >= duration {
             return Ok(());
+        }
+        if !keyboard::follow_access_allowed() {
+            recovering = true;
+            event(json!({"event":"session_suspended"}))?;
+            thread::sleep(Duration::from_secs(1));
+            continue;
         }
         let link = peer::connect_pair(&binding.local_host, &c.peer_host, c.listen, c.peer, &key);
         let mut link = match link {
             Ok(link) => link,
             Err(_) => {
-                event(
-                    json!({"event":"peer_unavailable","connection_attempt":attempt,"max_attempts":8}),
-                )?;
+                event(json!({"event":"peer_unavailable"}))?;
                 thread::sleep(Duration::from_secs(1));
                 continue;
             }
@@ -243,7 +261,16 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
             peer_channel: c.peer_channel,
             execute,
         };
-        let remote: Hello = serde_json::from_slice(&link.exchange(&serde_json::to_vec(&hello)?)?)?;
+        let hello_bytes = match link.exchange(&serde_json::to_vec(&hello)?) {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                recovering = true;
+                event(json!({"event":"reconnecting"}))?;
+                thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+        };
+        let remote: Hello = serde_json::from_slice(&hello_bytes)?;
         hello.validate_peer(&remote)?;
         event(
             json!({"event":"peer_authenticated","mode":"follow_on_connection","next":"wait for stable keyboard connection; no typing required"}),
@@ -257,7 +284,7 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
             keyboard::observe_follow(&observe_binding, remaining, tx, observer_stop)
         });
         let result = run_link(
-            c, binding, execute, started, duration, &hello, &remote, &mut link, &rx,
+            c, binding, execute, started, duration, &hello, &remote, &mut link, &rx, recovering,
         );
         stop.store(true, Ordering::Release);
         let observer_result = observer
@@ -267,15 +294,23 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
             observer_result?;
             return Ok(());
         }
+        if result
+            .as_ref()
+            .err()
+            .is_some_and(|error| error.is::<Interrupted>())
+        {
+            // A new link must establish aligned peripherals before any further write.
+            recovering = true;
+            event(json!({"event":"reconnecting"}))?;
+            thread::sleep(Duration::from_secs(1));
+            continue;
+        }
         // Fail closed rather than silently reusing an uncertain physical transfer.
         event(
             json!({"event":"link_or_observer_failed","ownership":"unknown","automatic_retry":false,"recovery":"restore both peripherals manually, then restart both agents"}),
         )?;
         return result;
     }
-    anyhow::bail!(
-        "peer unavailable after 8 bounded connection attempts; restart when both agents are ready"
-    )
 }
 #[allow(clippy::too_many_arguments)]
 fn run_link(
@@ -288,6 +323,7 @@ fn run_link(
     remote: &Hello,
     link: &mut PeerLink,
     rx: &Receiver<NativeSignal>,
+    mut recovering: bool,
 ) -> Result<()> {
     let local = usize::from(binding.local_host > c.peer_host);
     let mut hosts = [binding.local_host.clone(), c.peer_host.clone()];
@@ -312,23 +348,19 @@ fn run_link(
     let mut requested_at: Option<Instant> = None;
     let mut attempt_seen_at: Option<Instant> = None;
     while started.elapsed() < duration {
-        ensure!(
-            keyboard::follow_access_allowed(),
-            "session or input permission unavailable"
-        );
+        if !keyboard::follow_access_allowed() {
+            return Err(Interrupted.into());
+        }
         ensure!(
             runtime_time_safe(previous_tick.elapsed(), previous_wall.elapsed()?),
-            "runtime discontinuity; fresh baseline required"
+            Interrupted
         );
         previous_tick = Instant::now();
         previous_wall = SystemTime::now();
         observed.drain(rx)?;
         let probe_start = Instant::now();
         observed.snapshot.mouse = mouse.controllable().unwrap_or(false);
-        ensure!(
-            probe_start.elapsed() < Duration::from_secs(1),
-            "mouse probe too slow for safe coordination"
-        );
+        ensure!(probe_start.elapsed() < Duration::from_secs(1), Interrupted);
         observed.drain(rx)?;
         seq += 1;
         let frame = Frame {
@@ -338,16 +370,15 @@ fn run_link(
             control: core.control(),
         };
         let exchange_start = Instant::now();
-        let bytes = link.exchange(&serde_json::to_vec(&frame)?)?;
+        let bytes = link
+            .exchange(&serde_json::to_vec(&frame)?)
+            .map_err(|_| Interrupted)?;
         let roundtrip = exchange_start.elapsed();
         ensure!(
             runtime_time_safe(previous_tick.elapsed(), previous_wall.elapsed()?),
-            "runtime discontinuity during exchange"
+            Interrupted
         );
-        ensure!(
-            roundtrip < Duration::from_secs(1),
-            "peer exchange too slow; state may be stale"
-        );
+        ensure!(roundtrip < Duration::from_secs(1), Interrupted);
         let mut incoming: Frame = serde_json::from_slice(&bytes)?;
         ensure!(
             incoming.session == remote.session && incoming.seq == last_peer + 1,
@@ -373,6 +404,23 @@ fn run_link(
         let mut samples = [Snapshot::default(), Snapshot::default()];
         samples[local] = observed.snapshot.clone();
         samples[1 - local] = incoming.snapshot;
+        if recovering {
+            let aligned = (0..2).any(|i| {
+                samples[i].count == Some(1)
+                    && samples[1 - i].count == Some(0)
+                    && samples[i].mouse
+                    && !samples[1 - i].mouse
+                    && samples[i]
+                        .presence_age_ms
+                        .is_some_and(|age| age <= crate::follow::PRESENCE_TTL_MS)
+            });
+            if !aligned {
+                event(json!({"event":"recovery_waiting"}))?;
+                thread::sleep(Duration::from_millis(100));
+                continue;
+            }
+            recovering = false;
+        }
         let actions = core.step(milliseconds(started), &samples, &incoming.control);
         if core.control().request.is_some() && requested_at.is_none() {
             requested_at = Some(Instant::now());

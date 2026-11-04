@@ -21,6 +21,15 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(status.text, "Recovery required · restore peripherals")
     }
 
+    func testRecoveryStatesRemainNonAuthorizing() {
+        var status = AgentStatus()
+        for event in ["session_suspended", "reconnecting", "recovery_waiting", "peer_unavailable"] {
+            status.consume(Data("{\"event\":\"\(event)\"}\n".utf8))
+            XCTAssertFalse(status.invalid)
+            XCTAssertNotEqual(status.text, "Following enabled")
+        }
+    }
+
     func testMalformedAndOversizedOutputFailsClosed() {
         var status = AgentStatus()
         status.consume(Data("not-json\n".utf8))
