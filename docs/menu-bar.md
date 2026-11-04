@@ -1,6 +1,6 @@
 # macOS menu bar
 
-The native app controls the connection-following Rust agent: connect the Keychron to a Mac and the mouse follows after about two seconds of settling, without typing. Both Macs need protocol 2; rebuild both agents/apps after updating, keeping local configuration files. Windows UI is not implemented.
+The native app controls the connection-following Rust agent: connect the Keychron to a Mac and the mouse follows after about two seconds of settling, without typing. Both Macs need protocol 3; rebuild both agents/apps after updating, keeping local configuration files. Windows UI is not implemented.
 
 ## First-run setup
 
@@ -71,12 +71,12 @@ A transfer attempt is not arrival: the menu only reports verified arrival for a 
 
 - For saved-pair discovery, expiry, forgetting and incomplete pairing, see [pairing recovery](pairing.md#if-pairing-does-not-finish). Local-network permission and Input Monitoring are separate; pairing itself does not read the keyboard or move the mouse.
 
-- Sessions last at most 12 hours. Exit, peer failure or invalid output never automatically restarts a session. Restore devices manually and enable again.
+- Sessions last at most 12 hours. Transient peer loss reconnects inside the same owned session. Process exit or invalid output never automatically relaunches the helper. Only an unresolved physical transfer may require manual device recovery.
 - Disabling during a transfer cannot undo a command already sent. Use the physical switch if the result is uncertain. Disabling here does not remotely stop the other Mac.
 - Check **System Settings → Privacy & Security → Input Monitoring** if startup fails. A bundled process may have different permission attribution from the Terminal build. Grant access only through macOS's normal UI and restart manually; never bypass policy. Both-Mac permission and hardware acceptance must be tested separately.
 - Do not run a terminal agent alongside the app. Duplicate ordinary app launches are rejected, but the existing CLI has no cross-process lock. The app does not kill or take ownership of unrelated processes.
 - A forced app crash or Force Quit can leave the child running. Normal Quit waits for exit; after an abnormal exit inspect Activity Monitor and stop the leftover `sloppymouse` process before enabling again. This is not an unattended service.
-- Stop both agents before sleep, lock or user switching. Existing experimental robustness boundaries remain unchanged.
+- Awake source-only release and automatic reconnection are implemented but need supervised lock/sleep acceptance. Sleep, permission loss and user switching remain non-authorizing until fresh permitted evidence is available.
 
 ## Developer checks
 

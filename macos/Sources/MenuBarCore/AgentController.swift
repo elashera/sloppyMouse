@@ -63,9 +63,10 @@ public final class AgentController {
         if let errors {
             drain(errors) { _ in
                 // Do not retain or display private paths/identifiers from stderr.
-                failure = "Agent failed · check configuration and Input Monitoring"
+                failure = status.terminalFailure ?? "Agent failed · check configuration and Input Monitoring"
             }
         }
+        failure = status.terminalFailure ?? failure
         if status.invalid && !stopping {
             failure = status.text
             stop()

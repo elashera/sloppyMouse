@@ -1,12 +1,13 @@
 # Hardware and implementation evidence ledger
 
-## Current status — 2026-11-03
+## Current status — 2026-11-04
 
 | Area | Evidence boundary |
 |---|---|
 | Protocol 2 connection-following, no typing | User-reported working after correcting permissions. Not independently traced; direction coverage and timing were not specified. |
 | Earlier typing-based mode | One supervised two-Mac trial passed in both directions on 2026-10-23. This is historical protocol 1 evidence, not protocol 2 acceptance. |
 | Karabiner / presence-only follower | IOKit arrival/termination notifications and fresh physical-service snapshots replace keyboard opening/input callbacks. Compiler/static verification recorded below; no Karabiner, registry lifecycle or two-Mac hardware trial executed. |
+| Protocol 3 recovery | Implemented with Rust/Swift compilation and independent static review; lock/unlock, asleep source, network interruptions, fast reversals and timings remain physically unverified. Both Macs must update. |
 | Robustness | Sleep/wake, network loss, fast reversals and the complete connection-following acceptance matrix remain pending. |
 | Other platforms/transports | No Windows runtime or receiver/Bolt acceptance. |
 | Persistent native code pairing | Native production build and local installation passed; the user supplied a screenshot of the pairing window after its constraint-order fix. Automated execution and two-Mac acceptance pending. Existing user-reported following success does not validate this new flow. |
@@ -126,3 +127,26 @@ User authorized following the bound Keychron connection/reconnection without typ
 The follower no longer opens an IOHID keyboard or registers input-value callbacks. The separate diagnostic remains unchanged. Registry identity preserves existing hidapi `DevSrvsID` paths and serial matching, including secondary usage collections. Matching-service ambiguity, notifications without a count change, unavailable snapshots, and clock/session discontinuity are handled conservatively before settled confirmation.
 
 Regression sources cover registry property decoding, serial/path identity, physical Bluetooth versus virtual/USB transport, secondary usage, malformed data, same-count topology replacement, ambiguity and absence. Tests are authored but **not executed**, per user instruction. Native checks/build and independent static review are recorded in `odd/tasks/karabiner-presence.md`; actual device lifecycle and remapping coexistence remain pending. Historical tests below/above do not certify this observer.
+
+## 2026-11-04 — recovery regression report and redesign
+
+The user reported that the previous recovery version demanded co-locating keyboard
+and mouse after a screen lock, and later again while switching toward an unlocked
+Mac. Recovery also felt slow. This is user-reported negative robustness evidence,
+not an independently recorded trace or an identified incident-specific cause.
+
+Source inspection confirmed a blanket alignment gate after any interruption,
+repeated full diagnostic mouse probes in the coordination loop, and a Secure Input
+gate that did not distinguish destination eligibility from source-only control.
+Protocol 3 redesign addresses these mechanisms. Test execution and physical trials
+remain intentionally deferred; compilation/static review cannot establish latency
+or lock/unlock acceptance.
+
+Code-only checks for this candidate: `cargo check --locked --all-targets`,
+`cargo clippy --all-targets --locked -- -D warnings`, `cargo fmt --all -- --check`,
+`swift build --package-path macos --build-tests`, and `git diff --check` passed.
+No test binary, app, helper, HID operation, network trial, or installation ran.
+Independent static review found a pre-write cancellation that consumed the
+keyboard connection permanently; a typed zero-write cancellation outcome and
+request-bound re-arming resolved that finding in a bounded static recheck.
+Actual latency improvements remain unmeasured.

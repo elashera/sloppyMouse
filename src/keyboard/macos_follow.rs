@@ -31,25 +31,31 @@ unsafe extern "C" {
 }
 
 /// Public session keys establish console login, not the screen's lock state.
-pub fn follow_access_allowed() -> bool {
-    // IOHIDLib.h: ListenEvent = 1; Granted = 0. Unknown is denied here.
-    if unsafe { IOHIDCheckAccess(1) != 0 || IsSecureEventInputEnabled() != 0 } {
-        return false;
-    }
+pub fn follow_access() -> crate::keyboard::FollowAccess {
+    // IOHIDLib.h: ListenEvent = 1; Granted = 0. Unknown remains denied.
+    let input_monitoring = unsafe { IOHIDCheckAccess(1) == 0 };
+    let secure_input = unsafe { IsSecureEventInputEnabled() != 0 };
     let session = Owned(unsafe { CGSessionCopyCurrentDictionary() }.cast());
-    if session.0.is_null() {
-        return false;
+    let logged_in_console = !session.0.is_null()
+        && ["kCGSSessionOnConsoleKey", "kCGSessionLoginDoneKey"]
+            .iter()
+            .all(|key| {
+                let key = string(key);
+                let value = unsafe { CFDictionaryGetValue(session.0.cast(), key.0) };
+                !value.is_null()
+                    && unsafe {
+                        CFGetTypeID(value) == CFBooleanGetTypeID()
+                            && CFBooleanGetValue(value.cast())
+                    }
+            });
+    crate::keyboard::FollowAccess {
+        input_monitoring,
+        logged_in_console,
+        secure_input,
     }
-    ["kCGSSessionOnConsoleKey", "kCGSessionLoginDoneKey"]
-        .iter()
-        .all(|key| {
-            let key = string(key);
-            let value = unsafe { CFDictionaryGetValue(session.0.cast(), key.0) };
-            !value.is_null()
-                && unsafe {
-                    CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value.cast())
-                }
-        })
+}
+fn follow_access_allowed() -> bool {
+    follow_access().source_allowed()
 }
 
 impl Timebase {
@@ -155,7 +161,7 @@ pub fn observe_follow(
     if !follow_access_allowed() {
         let _ = signals.try_send(NativeSignal::SessionSuspended);
         anyhow::bail!(
-            "follow observation requires granted Input Monitoring, no secure input, and an interactive console session; run unlocked and respect corporate policy"
+            "follow observation requires granted Input Monitoring and a logged-in console session; no permission or session bypass attempted"
         );
     }
     let mut clock = Timebase { numer: 0, denom: 0 };
@@ -195,7 +201,12 @@ pub fn observe_follow(
             break;
         };
         state.reconcile(devices, changed, absolute, continuous);
-        if state.guard.stable_presence(absolute) {
+        state.send(NativeSignal::Heartbeat {
+            count: state.guard.count(),
+            epoch: state.guard.epoch(),
+            observed_at,
+        });
+        if state.guard.stable_presence(absolute) && follow_access().destination_allowed() {
             state.send(NativeSignal::StablePresence {
                 epoch: state.guard.epoch(),
                 observed_at,

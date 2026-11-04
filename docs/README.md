@@ -13,6 +13,6 @@ sloppyMouse follows the Keychron's settled connection without typing. Start with
 | Understand protocol, privacy and dependencies | [Technical reference](research.md) |
 | Read the historical Karabiner/keyboard investigation | [Second-Mac diagnostic report](second-mac-keychron-diagnostic.md) |
 
-Both Macs need protocol 2; the app generates each Mac's local binding through its assistant. Never run terminal and menu-bar agents together. Keep manual recovery available; a successful command write is not verified mouse arrival.
+Both Macs need protocol 3; the app generates each Mac's local binding through its assistant. Never run terminal and menu-bar agents together. Keep manual recovery available; a successful command write is not verified mouse arrival.
 
 The older [follow-typing guide URL](follow-typing.md) remains as a compatibility page, not a separate operating mode. Historical trial results do not certify current robustness or Windows behavior.

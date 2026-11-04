@@ -2,7 +2,7 @@
 
 ## Connection-following policy update
 
-The user now explicitly accepts connection/reconnection as the destination signal; human profile-switch intent is not required. Peer protocol 2 uses native stable-presence confirmations after the existing two-second quarantine, with fresh authenticated peer evidence and a single attempt per connection. Initial split peripherals can reconcile without typing. Both Macs must update; older typing-mode success does not validate this new physical behavior. See [the evidence ledger](evidence.md) for current user-reported success and remaining physical acceptance; protocol facts below are distinct from hardware coverage.
+The user now explicitly accepts connection/reconnection as the destination signal; human profile-switch intent is not required. Peer protocol 3 retains native stable-presence confirmations after the existing two-second quarantine, with fresh authenticated peer evidence and a single attempt per connection. Initial split peripherals can reconcile without typing. Both Macs must update; older typing-mode success does not validate this new physical behavior. See [the evidence ledger](evidence.md) for current user-reported success and remaining physical acceptance; protocol facts below are distinct from hardware coverage.
 
 ## What is supported by evidence
 
@@ -75,3 +75,13 @@ The native pairing helper uses [opaque-ke 4.0.1](https://docs.rs/opaque-ke/4.0.1
 [Upstream's audit statement](https://github.com/facebook/opaque-ke#audit) refers to an older audited release with subsequent fixes, not an audit of 4.0.1 or this integration. The smaller `spake2` alternative was not selected because upstream retains audit/timing caveats; that is not a finding of an exploitable bug. The cost of OPAQUE is more dependencies and password-processing work, in exchange for an established PAKE implementation rather than custom cryptography. Exact versions/checksums are locked.
 
 Native Bonjour discovery uses system APIs and provides untrusted candidate endpoints only. It introduces no cloud service, account or remote administration. Private app-support profiles avoid dependence on manual file transfer or on the app bundle's lifetime. See [the pairing guide](pairing.md) for persistence, cancellation and partial-commit limits.
+
+## Secure Input and source-only control
+
+Apple's [TN2150](https://developer.apple.com/library/archive/technotes/tn2150/_index.html)
+describes Secure Event Input as protection against keyboard-event interception,
+including when the enabling process is in the background. It is not a screen-lock
+signal. The presence-only follower separates permitted registry/HID source control
+from destination eligibility; it never disables Secure Input or bypasses TCC.
+This policy change requires real locked-source acceptance. An awake locked session
+and a sleeping/offline Mac are distinct availability cases.

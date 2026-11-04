@@ -10,7 +10,7 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use core_foundation_sys::{base::*, dictionary::*, number::*, runloop::*, string::*};
-pub use follow::{follow_access_allowed, observe_follow};
+pub use follow::{follow_access, observe_follow};
 use std::{
     collections::HashSet,
     ffi::{CString, c_void},

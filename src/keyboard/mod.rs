@@ -98,21 +98,59 @@ pub fn observe(binding: &Keyboard, seconds: u64) -> Result<()> {
 /// Activity remains a compatibility/diagnostic field; registry following emits no input.
 #[derive(Debug)]
 pub enum NativeSignal {
-    Presence { count: usize, epoch: u64 },
-    Activity { epoch: u64, observed_at: Instant },
-    StablePresence { epoch: u64, observed_at: Instant },
-    Discontinuity { epoch: u64 },
+    Presence {
+        count: usize,
+        epoch: u64,
+    },
+    Activity {
+        epoch: u64,
+        observed_at: Instant,
+    },
+    StablePresence {
+        epoch: u64,
+        observed_at: Instant,
+    },
+    Discontinuity {
+        epoch: u64,
+    },
+    Heartbeat {
+        count: usize,
+        epoch: u64,
+        observed_at: Instant,
+    },
     Unavailable,
     SessionSuspended,
 }
 
+/// Presence/control eligibility is separate from input-related destination safety.
+#[derive(Clone, Copy, Debug)]
+pub struct FollowAccess {
+    pub input_monitoring: bool,
+    pub logged_in_console: bool,
+    pub secure_input: bool,
+}
+impl FollowAccess {
+    pub fn source_allowed(self) -> bool {
+        self.input_monitoring && self.logged_in_console
+    }
+    pub fn destination_allowed(self) -> bool {
+        self.source_allowed() && !self.secure_input
+    }
+}
 /// Checks public permission/session APIs without requesting permission.
-/// A true result is not proof that the screen is unlocked.
-pub fn follow_access_allowed() -> bool {
+/// Secure Input never authorizes a destination, but is not a blanket source ban.
+pub fn follow_access() -> FollowAccess {
     #[cfg(target_os = "macos")]
-    return macos::follow_access_allowed();
+    return macos::follow_access();
     #[cfg(not(target_os = "macos"))]
-    false
+    FollowAccess {
+        input_monitoring: false,
+        logged_in_console: false,
+        secure_input: true,
+    }
+}
+pub fn follow_access_allowed() -> bool {
+    follow_access().source_allowed()
 }
 
 /// Runs on its owning observer thread; callbacks never block or use the network.

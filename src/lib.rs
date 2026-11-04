@@ -10,6 +10,7 @@ pub mod peer;
 
 pub mod agent;
 pub mod agent_config;
+mod agent_recovery;
 pub mod follow;
 
 #[cfg(unix)]

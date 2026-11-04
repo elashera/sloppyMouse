@@ -33,6 +33,8 @@ pub struct Request {
 pub enum Outcome {
     Written,
     Unknown,
+    /// The actor proved a volatile lease/generation cancellation before any write.
+    CanceledBeforeWrite,
     Refused,
     DryRun,
 }
@@ -48,6 +50,8 @@ pub struct Control {
     pub request: Option<Request>,
     pub attempt: Option<Attempt>,
     pub arrival: Option<String>,
+    /// An in-flight/uncertain transfer, retained across authenticated link changes.
+    pub recovery: Option<Request>,
 }
 #[derive(Clone, Debug)]
 pub enum Action {
@@ -61,6 +65,12 @@ struct Pending {
     request: Request,
     target: usize,
     since: u64,
+    protected: bool,
+    in_flight: bool,
+}
+struct ConsumedConnection {
+    arrival: u64,
+    request: String,
 }
 pub struct Core {
     group: String,
@@ -72,7 +82,8 @@ pub struct Core {
     epochs: Option<[u64; 2]>,
     pending: Option<Pending>,
     consumed: VecDeque<String>,
-    consumed_connections: [Option<u64>; 2],
+    resolved: VecDeque<String>,
+    consumed_connections: [Option<ConsumedConnection>; 2],
     output: Control,
 }
 impl Core {
@@ -88,7 +99,8 @@ impl Core {
             epochs: None,
             pending: None,
             consumed: VecDeque::new(),
-            consumed_connections: [None; 2],
+            resolved: VecDeque::new(),
+            consumed_connections: [None, None],
             output: Control::default(),
         }
     }
@@ -98,11 +110,62 @@ impl Core {
     pub fn control(&self) -> Control {
         self.output.clone()
     }
-    pub fn reset(&mut self, s: &[Snapshot; 2]) {
+    /// Invalidate volatile evidence without forgetting a possibly submitted write.
+    pub fn interrupt(&mut self) {
         self.owner = None;
-        self.pending = None;
-        self.output = Control::default();
+        self.epochs = None;
+        if let Some(pending) = &self.pending {
+            if pending.protected {
+                self.output.request = None;
+                self.output.recovery = Some(pending.request.clone());
+            }
+            // An unacknowledged destination keeps the SAME request. The source
+            // either accepts it once, or returns its retained transfer evidence.
+        } else {
+            self.output.request = None;
+            self.output.recovery = None;
+        }
+    }
+    /// A peer process gets fresh connection counters, never fresh write authority.
+    pub fn peer_restarted(&mut self) {
+        if let Some(pending) = &mut self.pending {
+            // The old source could have submitted a write before losing its ledger.
+            pending.protected = true;
+        }
+        self.interrupt();
+        self.consumed_connections[1 - self.local] = None;
+    }
+    pub fn recovering(&self) -> bool {
+        self.pending.as_ref().is_some_and(|p| p.protected)
+    }
+    pub fn reset(&mut self, s: &[Snapshot; 2]) {
+        if !self.recovering() {
+            self.pending = None;
+            self.output.request = None;
+        }
+        self.interrupt();
         self.epochs = Some([s[0].epoch, s[1].epoch]);
+    }
+    fn finish(&mut self, pending: Pending, s: &[Snapshot; 2]) -> Vec<Action> {
+        self.resolved.push_back(pending.request.id.clone());
+        if self.resolved.len() > 128 {
+            self.resolved.pop_front();
+        }
+        self.owner = Some(pending.target);
+        self.pending = None;
+        self.epochs = Some([s[0].epoch, s[1].epoch]);
+        self.consumed_connections[pending.target] = Some(ConsumedConnection {
+            arrival: s[pending.target].arrival,
+            request: pending.request.id.clone(),
+        });
+        self.output = Control {
+            arrival: Some(pending.request.id.clone()),
+            ..Default::default()
+        };
+        vec![Action::Arrived {
+            id: pending.request.id,
+            destination: pending.target,
+        }]
     }
     fn fresh(s: &Snapshot) -> bool {
         s.presence_age_ms.is_some_and(|age| age <= PRESENCE_TTL_MS)
@@ -111,7 +174,9 @@ impl Core {
         self.owner == Some(1 - target)
             && s[target].count == Some(1)
             && s[1 - target].count == Some(0)
-            && self.consumed_connections[target].is_none_or(|used| s[target].arrival > used)
+            && self.consumed_connections[target]
+                .as_ref()
+                .is_none_or(|used| s[target].arrival > used.arrival)
             && Self::fresh(&s[target])
     }
     fn remember(&mut self, id: String) {
@@ -120,9 +185,30 @@ impl Core {
             self.consumed.pop_front();
         }
     }
+    /// Definite zero-write cancellation re-arms only the exact consumed request,
+    /// even if volatile destination pending state expired before its receipt.
+    fn cancel_before_write(&mut self, id: &str, target: usize) {
+        if self.consumed_connections[target]
+            .as_ref()
+            .is_some_and(|used| used.request == id)
+        {
+            self.consumed_connections[target] = None;
+            if !self.resolved.iter().any(|resolved| resolved == id) {
+                self.resolved.push_back(id.into());
+                if self.resolved.len() > 128 {
+                    self.resolved.pop_front();
+                }
+            }
+        }
+    }
     /// Called only after a single guarded write attempt (or explicit dry-run/refusal).
     pub fn attempt(&mut self, id: &str, outcome: Outcome) {
         if self.pending.as_ref().is_some_and(|p| p.request.id == id) {
+            if let Some(pending) = &mut self.pending {
+                pending.protected = matches!(outcome, Outcome::Written | Outcome::Unknown);
+                pending.in_flight = false;
+                self.output.recovery = pending.protected.then(|| pending.request.clone());
+            }
             self.output.attempt = Some(Attempt {
                 id: id.into(),
                 outcome,
@@ -130,12 +216,127 @@ impl Core {
         }
     }
     pub fn step(&mut self, now: u64, s: &[Snapshot; 2], peer: &Control) -> Vec<Action> {
+        // A source may cancel its own write; peer cancellation can only re-arm
+        // requests created by this destination. Old IDs cannot clear a newer token.
+        if let Some(a) = self
+            .output
+            .attempt
+            .clone()
+            .filter(|a| a.outcome == Outcome::CanceledBeforeWrite)
+        {
+            self.cancel_before_write(&a.id, 1 - self.local);
+        }
+        if let Some(a) = peer
+            .attempt
+            .as_ref()
+            .filter(|a| a.outcome == Outcome::CanceledBeforeWrite)
+        {
+            self.cancel_before_write(&a.id, self.local);
+        }
+        // Recovery is evidence, not a second request. A surviving process carries
+        // this hold to a restarted peer before either may issue another write.
+        if let Some(r) = peer
+            .recovery
+            .as_ref()
+            .filter(|r| !self.resolved.contains(&r.id))
+        {
+            if r.group != self.group
+                || !self.hosts.contains(&r.destination)
+                || r.id.is_empty()
+                || r.id.len() > 96
+            {
+                return vec![];
+            }
+            if let Some(p) = &mut self.pending {
+                if p.request.id != r.id
+                    || p.request.destination != r.destination
+                    || p.request.epoch != r.epoch
+                    || p.request.arrival != r.arrival
+                {
+                    self.interrupt();
+                    return vec![];
+                }
+                p.protected = true;
+                self.output.recovery = Some(p.request.clone());
+            } else if self.output.arrival.as_deref() != Some(&r.id) {
+                let target = usize::from(r.destination == self.hosts[1]);
+                self.pending = Some(Pending {
+                    request: r.clone(),
+                    target,
+                    since: now,
+                    protected: true,
+                    in_flight: false,
+                });
+                self.output = Control {
+                    recovery: Some(r.clone()),
+                    ..Default::default()
+                };
+                self.owner = None;
+            }
+        }
+        if let Some(p) = &mut self.pending {
+            let attempt = if p.target == self.local {
+                peer.attempt.as_ref()
+            } else {
+                self.output.attempt.as_ref()
+            };
+            if let Some(a) = attempt.filter(|a| a.id == p.request.id) {
+                if matches!(
+                    a.outcome,
+                    Outcome::CanceledBeforeWrite | Outcome::Refused | Outcome::DryRun
+                ) {
+                    self.resolved.push_back(p.request.id.clone());
+                    if self.resolved.len() > 128 {
+                        self.resolved.pop_front();
+                    }
+                    let completed = a.clone();
+                    self.pending = None;
+                    // Keep a definite cancellation/refusal/dry-run across reconnect so
+                    // the destination can release its conservative unknown hold.
+                    self.output = Control {
+                        attempt: Some(completed),
+                        ..Default::default()
+                    };
+                    self.owner = None;
+                    self.epochs = Some([s[0].epoch, s[1].epoch]);
+                    return vec![Action::Reset];
+                }
+                p.protected = true;
+                self.output.recovery = Some(p.request.clone());
+            }
+        }
         let epochs = [s[0].epoch, s[1].epoch];
         let healthy = s.iter().all(|s| matches!(s.count, Some(0 | 1)))
             && !(s[0].count == Some(1) && s[1].count == Some(1))
             && !(s[0].mouse && s[1].mouse);
+        // Readiness is always fresh unit/type/channel verification. Arrival can
+        // resolve an old uncertain transfer even after its keyboard/deadline changed.
+        if let Some(p) = self.pending.clone()
+            && !p.in_flight
+            && healthy
+            && s[p.target].mouse
+            && !s[1 - p.target].mouse
+        {
+            return self.finish(p, s);
+        }
+        if healthy
+            && self.epochs.is_none()
+            && self.pending.as_ref().is_some_and(|p| {
+                !p.protected
+                    && s[p.target].count == Some(1)
+                    && s[1 - p.target].count == Some(0)
+                    && p.request.epoch == s[p.target].epoch
+                    && p.request.arrival == s[p.target].arrival
+                    && Self::fresh(&s[p.target])
+            })
+        {
+            self.epochs = Some(epochs);
+            self.owner = Some(1 - self.local);
+        }
         if !healthy || self.epochs != Some(epochs) {
-            let was_active = self.owner.is_some() || self.pending.is_some();
+            let was_active = self.owner.is_some()
+                || self.output.request.is_some()
+                || self.epochs.is_some_and(|previous| previous != epochs);
             self.reset(s);
             return if was_active {
                 vec![Action::Reset]
@@ -144,45 +345,21 @@ impl Core {
             };
         }
         if let Some(p) = self.pending.clone() {
-            let target = p.target;
             if now.saturating_sub(p.since) > TRANSITION_TTL_MS
-                || s[target].count != Some(1)
-                || s[1 - target].count != Some(0)
-                || s[target].arrival != p.request.arrival
-                || !Self::fresh(&s[target])
+                || s[p.target].count != Some(1)
+                || s[1 - p.target].count != Some(0)
+                || s[p.target].arrival != p.request.arrival
+                || !Self::fresh(&s[p.target])
             {
+                // Losing an acknowledgement is not proof that no write happened.
+                // Stop advertising the request, retain only the reconciliation hold.
+                let was_active = self.owner.is_some() || self.output.request.is_some();
                 self.reset(s);
-                return vec![Action::Reset];
-            }
-            let attempt = if target == self.local {
-                peer.attempt.as_ref()
-            } else {
-                self.output.attempt.as_ref()
-            };
-            if let Some(a) = attempt.filter(|a| a.id == p.request.id) {
-                if matches!(a.outcome, Outcome::Refused | Outcome::DryRun) {
-                    self.reset(s);
-                    return vec![Action::Reset];
-                }
-                let arrived = if target == self.local {
-                    s[target].mouse && !s[1 - target].mouse
+                return if was_active {
+                    vec![Action::Reset]
                 } else {
-                    peer.arrival.as_deref() == Some(&p.request.id)
-                        && s[target].mouse
-                        && !s[1 - target].mouse
+                    vec![]
                 };
-                if arrived {
-                    self.owner = Some(target);
-                    self.pending = None;
-                    self.output = Control::default();
-                    if target == self.local {
-                        self.output.arrival = Some(p.request.id.clone());
-                    }
-                    return vec![Action::Arrived {
-                        id: p.request.id,
-                        destination: target,
-                    }];
-                }
             }
             return vec![];
         }
@@ -190,7 +367,6 @@ impl Core {
             for i in 0..2 {
                 if s[i].mouse && !s[1 - i].mouse {
                     self.owner = Some(i);
-                    self.output = Control::default();
                     return vec![Action::Baseline(i)];
                 }
             }
@@ -202,7 +378,6 @@ impl Core {
         }
         // Destination creates the request. The source never acts on disappearance alone.
         if self.transition(s, self.local) && s[1 - self.local].mouse && !s[self.local].mouse {
-            self.consumed_connections[self.local] = Some(s[self.local].arrival);
             self.next_id += 1;
             let r = Request {
                 id: format!("{}:{}", self.session, self.next_id),
@@ -212,6 +387,10 @@ impl Core {
                 arrival: s[self.local].arrival,
                 activity: s[self.local].activity,
             };
+            self.consumed_connections[self.local] = Some(ConsumedConnection {
+                arrival: r.arrival,
+                request: r.id.clone(),
+            });
             self.output = Control {
                 request: Some(r.clone()),
                 ..Default::default()
@@ -220,6 +399,8 @@ impl Core {
                 request: r,
                 target: self.local,
                 since: now,
+                protected: false,
+                in_flight: false,
             });
         } else if let Some(r) = &peer.request {
             let target = 1 - self.local;
@@ -234,14 +415,20 @@ impl Core {
                 && s[self.local].mouse
                 && !s[target].mouse
             {
-                self.consumed_connections[target] = Some(r.arrival);
+                self.consumed_connections[target] = Some(ConsumedConnection {
+                    arrival: r.arrival,
+                    request: r.id.clone(),
+                });
                 self.remember(r.id.clone());
                 self.output = Control::default();
                 self.pending = Some(Pending {
                     request: r.clone(),
                     target,
                     since: now,
+                    protected: true,
+                    in_flight: true,
                 });
+                self.output.recovery = Some(r.clone());
                 return vec![Action::Switch(r.clone())];
             }
         }

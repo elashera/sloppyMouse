@@ -1,6 +1,6 @@
 # sloppyMouse
 
-Local hardware switching: the Logitech mouse follows the Mac where the Keychron connects, without typing, Logitech software or input forwarding. **Experimental Mac ↔ Mac connection-following is implemented and user-reported working; independent and robustness acceptance remain pending.** Both Macs must run peer protocol 2; the older typing-based mode is incompatible. Existing pairing/configuration files are unchanged.
+Local hardware switching: the Logitech mouse follows the Mac where the Keychron connects, without typing, Logitech software or input forwarding. **Experimental Mac ↔ Mac connection-following is implemented.** Earlier protocol 2 following was user-reported working; the new protocol 3 recovery/control path has compile/static checks only, with physical and robustness acceptance pending. Both Macs must run peer protocol 3; older follower versions are incompatible. Existing pairing/configuration files are unchanged.
 
 ## Start here
 

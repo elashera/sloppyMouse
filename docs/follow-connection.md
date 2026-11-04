@@ -2,9 +2,9 @@
 
 **Experimental, Mac ↔ Mac, Bluetooth only.** The Logitech follows the Mac where the bound Keychron connects, including reconnection. **No typing is required.** The keyboard connection must settle for about two seconds; then the source sends at most one physical mouse-channel change and the destination verifies arrival. This is connection following, not shortcut interception or input forwarding.
 
-**Update both Macs.** This version uses peer protocol 2 and rejects the previous typing-based version. Existing configuration and pairing files stay unchanged. Connection-following success was user-reported after correcting permissions on 2026-10-26; independent and robustness acceptance remain pending. See [the evidence ledger](evidence.md). If the mouse and keyboard start on different Macs, enabling both updated agents may bring the mouse to the keyboard after settling.
+**Update both Macs.** This version uses peer protocol 3 and rejects older follower versions. Existing configuration and pairing files stay unchanged. Connection-following success was user-reported after correcting permissions on 2026-10-26; independent and robustness acceptance remain pending. See [the evidence ledger](evidence.md). If the mouse and keyboard start on different Macs, enabling both updated agents may bring the mouse to the keyboard after settling.
 
-Already configured? Use the [menu-bar app](menu-bar.md): select each Mac's own `agent.json`, then enable and confirm on both Macs. Do not recreate existing keys or configuration just to update. The steps below cover initial setup and a supervised CLI trial; do not run a CLI agent alongside the app.
+Already configured? Use the [menu-bar app](menu-bar.md): use Connect on both Macs with the saved pair. Do not recreate existing keys or configuration just to update. The steps below cover initial setup and a supervised CLI trial; do not run a CLI agent alongside the app.
 
 For app-managed pairing without transferring a key file, use [persistent code pairing](pairing.md). The manual key/agent-init steps below remain an advanced CLI alternative; do not recreate existing keys when updating.
 
@@ -21,7 +21,7 @@ mkdir -p .local
 
 If the binding does not exist, use steps 1–2 of [second-mac.md](second-mac.md). Each Mac needs its **own** device selectors; never copy `mac.json` between computers. The following commands use existing host IDs `mac-personal` (mouse channel 1) and `mac-secondary` (mouse channel 2). Check `check-config` output and substitute your actual host IDs if different. Group and logical keyboard/mouse IDs must agree, as must the queried physical mouse unit. Keyboard profile numbers need not match mouse channels and are not guessed by this setup.
 
-Use only an unlocked, interactive user session. The observer checks Input Monitoring access, secure input and console-session state. If denied, it exits without switching. A company policy may prevent permission being granted; this software does not bypass it. Complete screen-lock detection is **not verified**: stop both agents before locking, changing user session or sleeping during this experiment. Never disable the firewall; permit only the configured app/port/peer if local policy allows.
+Run in a logged-in console session with Input Monitoring access. Presence observation never reads keyboard input. Secure Input restricts destination eligibility, but no longer automatically prevents an awake source from releasing its mouse to a freshly verified destination. This is not complete screen-lock detection or a guarantee that HID access survives lock on every Mac. TCC denials and session changes remain non-authorizing; no permission or policy is bypassed. A sleeping/offline source cannot be expected to execute a switch. Keep manual controls available for supervised lock/sleep acceptance. Never disable the firewall; permit only the configured app/port/peer if local policy allows.
 
 ## 2. Pair explicitly once
 
@@ -87,13 +87,15 @@ Stop with Ctrl-C. Without `--execute`, the same flow is a dry-run: `dry_run` is 
 |---|---|
 | Permission/session error | Check the supported macOS permission UI with your administrator if managed; do not bypass restrictions. Diagnostics alone do not prove the new permission gate passes. |
 | `IOHIDManagerOpen failed (0xe00002c5)` | This belongs to the input diagnostic or an older follower. The current follower uses presence-only IOKit services and does not open the keyboard. The input diagnostic still requires releasing the keyboard in Karabiner; this is not a permission denial. |
-| `peer_unavailable` | Check both agents, numeric addresses, port and authorized firewall rule. Startup allows at most eight connection attempts, not mouse retries. |
+| `peer_unavailable` | Check both agents, numeric addresses, port and authorized firewall rule. The owned session keeps making bounded connection attempts until Pause, Quit, or its deadline; these are not mouse-write retries. |
 | Auth/configuration mismatch | Check the same key, group/logical IDs/unit, reciprocal host/channel mapping and matching dry-run/execute flags. |
 | No `baseline_ready` | Check that exactly one Mac can verify control of the bound mouse. Missing/ambiguous observations do not authorize a switch. |
-| `evidence_reset`, timeout, link/observer failure | Restore both peripherals manually, stop/restart both agents, establish baseline again. The same connection is not retried after an uncertain/failed attempt; an actual keyboard reconnect creates a new request opportunity. |
+| `evidence_reset` or `reconnecting` | Wait for fresh observations or a new authenticated link. An idle interruption does not require putting both peripherals together. |
+| `recovery_waiting` | A submitted transfer has no verified outcome yet. Wait for verified arrival; if neither Mac can establish it, use the mouse's original Easy-Switch control. The command is not blindly repeated. |
+| `protocol_incompatible` | Update both Macs; saved pairing/configuration files remain valid. |
 | `written` or `unknown`, no arrival | Do not resend blindly. Inspect both hosts and recover with the mouse's original Easy-Switch button. A write/disconnect is not arrival. |
 
-A slow probe (>1s), slow peer exchange (>1s), process gap/clock divergence, duplicate device identity or overflow fails closed. These are conservative safety cutoffs, not measured performance promises. On active connection loss the process exits; recovery is explicit rather than unattended reconnect. This limitation is intentional for this experimental version.
+Stale, ambiguous, or unavailable observations never authorize a switch. Transient transport loss is distinct from an uncertain physical write: reconnecting does not itself demand manual alignment. See the recovery model below. Timing limits are safety bounds, not measured performance promises.
 
 ## Record only evidence and timings
 
@@ -102,12 +104,14 @@ Keep results in `.local/`, without key contents, typed text, serials or raw devi
 - Mac versions, transport, direction, physical pointer success, and whether input remained local.
 - `presence_confirmation_age_ms`: age of the most recent settled-presence heartbeat when requesting. It is **not** connection-to-switch latency.
 - `peer_exchange_ms` and `request_to_attempt_ms`: local-clock coordination observations.
+- `reconnecting.reason`, `session_suspended.reason`, and `recovery_waiting.reason`: bounded cause labels; a transport interruption is not itself an uncertain mouse write.
+- `control_probe_slow.elapsed_ms` and `fresh_readiness`: slow control-query diagnostics; unavailable or expired results remain non-authorizing.
 - `prepare_and_write_ms`: source revalidation plus command call, **not** pure write latency.
 - `request_to_arrival_ms` and `attempt_observed_to_arrival_ms`: destination-observed intervals, **not** synchronized cross-machine measurements or a pure Bluetooth reconnection latency.
 
 Pure keyboard switch-detection and radio reconnection latency require external/manual markers and further hardware measurement. Do not claim these logs measure them directly. Arrival is request-correlated fresh control of the bound unit/channel, not proof that the request caused the physical change (a concurrent manual switch is observationally indistinguishable).
 
-Remaining acceptance needs individually recorded results for both directions without typing, unchanged startup when co-located, split-startup reconciliation, reconnect without typing, sleep/wake, network loss, destination off and fast reversals. The user-reported success does not establish this full matrix. Tests involving sleep or lock need a separately supervised plan; ordinary use still requires stopping both agents first.
+Remaining acceptance needs individually recorded results for both directions without typing, unchanged startup when co-located, split-startup reconciliation, reconnect without typing, sleep/wake, network loss, destination off and fast reversals. The user-reported success does not establish this full matrix. Tests involving sleep or lock require supervised physical acceptance; the code changes alone do not establish reliable locked-source control.
 
 ## Karabiner coexistence: presence-only keyboard observation
 
@@ -115,7 +119,7 @@ The macOS follower now watches the bound physical keyboard's IOKit service, with
 
 - Arrival/termination notifications invalidate continuity; bounded fresh registry snapshots reconcile current services before settled-presence heartbeats. A failed or malformed snapshot is unavailable, never clean absence. A successful empty lookup is clean absence.
 - Existing local selectors remain valid: serial/path checks, Bluetooth transport, keyboard usage (including secondary usage pairs), and one matching physical service. Karabiner's virtual keyboard is not a substitute.
-- The two-second settling period, sleep/clock discontinuity checks, Input Monitoring/secure-input/console-session gates, authenticated positive destination evidence and prewrite source revalidation remain. Registry observation does not remove all app permission requirements or certify screen-lock detection.
+- The two-second settling period, sleep/clock discontinuity checks, Input Monitoring and console-session gates, separate secure-input destination eligibility, authenticated positive destination evidence and prewrite source revalidation remain. Registry observation does not remove all app permission requirements or certify screen-lock detection.
 - A disconnect/reconnect collapsed between snapshots invalidates continuity but does not invent a new arrival token. An already-consumed connection is not retried without an observed absence and new arrival.
 - No pairing, credentials, mouse-control protocol or automatic-start behavior changes. The separate `observe` input diagnostic still uses IOHIDManager and may conflict with Karabiner's exclusive access; it is not a prerequisite for following.
 
@@ -123,18 +127,34 @@ The macOS follower now watches the bound physical keyboard's IOKit service, with
 
 With manual recovery available, verify that the actual physical keyboard service disappears on the source and appears on the destination when switching Bluetooth profiles, with Karabiner's modifications enabled. Check both directions, Karabiner restart, wake/reconnect and quick reversals. Confirm normal remapping and no movement from unrelated/virtual keyboards. A Bluetooth pairing record or persistent virtual service is not proof of a live connection. If the physical service stays published while disconnected, stop following: the presence-only assumption is not validated for that device/OS. Do not weaken identity or freshness guards to work around it.
 
-### Interrupted sessions
+## Automatic recovery and control-query performance
 
-The follower now waits for its peer for the remaining session lifetime instead
-of exiting after eight connection attempts. Transport loss, unsafe session access,
-and stale exchange timing discard the link and reconnect with fresh authentication
-and observation. Pause and Quit still terminate the owned agent; the 12-hour
-session limit remains unchanged.
+Protocol 3 distinguishes temporary transport/observation loss from a submitted
+mouse write whose arrival is unknown. Pairing credentials are unchanged.
 
-After an interrupted established session, automatic writes are blocked until fresh
-observations show keyboard and mouse together on exactly one Mac. If a transfer
-was interrupted with peripherals split, restore them manually first. Recovery
-never retries an uncertain mouse write. Invalid application frames remain fatal.
+- Idle interruption: retain runtime transfer history, authenticate a fresh link,
+  acquire fresh device evidence, and reconcile split peripherals automatically.
+- Canceled before write: a typed canceled lease or a command never admitted to the
+  control worker may coordinate a new request with fresh evidence. This is not a
+  retry of a physical write; permanent refusal and dry-run remain distinct.
+- Uncertain write: preserve the transfer hold across reconnects, never blindly
+  repeat the command, and resolve it from fresh physical arrival evidence.
+- Awake source with Secure Input active: permit source-only control when OS access,
+  source absence and authenticated positive destination checks succeed. No key
+  input is observed and no security setting is disabled.
+- Missing permissions, unavailable session, or sleeping/offline source: wait or
+  report the specific unavailable state, without treating it as keyboard absence.
+- Pause and Quit end the owned session. The app does not restart a crashed helper.
+  The 12-hour session cap remains. Runtime transfer history is not a crash-persistent
+  journal; do not use restarting both agents as a blind retry of an uncertain write.
 
-This recovery has compile/static checks only; physical lock/unlock and sleep/wake
-acceptance remains pending. Both Macs need the updated runtime.
+Control readiness no longer needs the full diagnostic name/capability query on
+every cycle. The connection-scoped control cache resolves feature indices once,
+then freshly checks physical unit, device type and channel. Errors invalidate the
+cache. A write consumes its preparation and connection before the single attempt.
+The public diagnostic `probe` remains unchanged. Slow HID work must not stall the
+coordination heartbeat, and stale probe results must never authorize a write.
+
+Cause and timing metadata contain bounded labels/durations, not keyboard contents
+or raw paths. They support later before/after measurements; no measured latency or
+physical lock/sleep reliability improvement is claimed by this implementation.

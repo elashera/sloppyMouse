@@ -20,6 +20,169 @@ pub struct Capabilities {
     pub host_count: Option<u8>,
     pub current_channel: Option<u8>,
 }
+
+/// Fresh, physical control state; no diagnostic name or model queries are needed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ControlStatus {
+    pub host_count: u8,
+    pub current_channel: u8,
+}
+
+#[derive(Clone, Copy)]
+struct ControlFeatures {
+    device_type: u8,
+    firmware: u8,
+    change_host: u8,
+}
+
+impl ControlFeatures {
+    fn discover<T: ReportIo>(client: &mut Client<T>) -> Result<Self> {
+        let ping = client
+            .request(0, 1, &[0, 0, 0xa5])
+            .context("HID++ protocol ping")?;
+        ensure!(
+            ping[0] >= 2 && ping[2] == 0xa5,
+            "HID++ 2.x ping not verified"
+        );
+        let device_type = client
+            .feature(0x0005)?
+            .context("device name/type feature unavailable; cannot verify physical mouse")?;
+        let firmware = client
+            .feature(0x0003)?
+            .context("device unit ID feature unavailable; physical identity cannot be verified")?;
+        let change_host = client
+            .feature(0x1814)?
+            .context("ChangeHost is not supported")?;
+        Ok(Self {
+            device_type,
+            firmware,
+            change_host,
+        })
+    }
+}
+
+/// A capability cache belongs to exactly one opened HID connection.
+///
+/// Every readiness check and preparation re-queries unit identity, mouse type and
+/// channel. Only feature indices are cached. Any error permanently discards the
+/// connection, and a submitted switch consumes it even if its outcome is unknown.
+/// The caller must also invalidate on topology, wake or peer-session changes;
+/// this object cannot observe those events or authorize automatic reconnection.
+pub struct VerifiedControl<T> {
+    client: Option<Client<T>>,
+    features: Option<ControlFeatures>,
+    prepared: Option<u8>,
+}
+
+impl<T: ReportIo> VerifiedControl<T> {
+    pub fn new(client: Client<T>) -> Self {
+        Self {
+            client: Some(client),
+            features: None,
+            prepared: None,
+        }
+    }
+
+    /// Whether the connection is still usable, not proof of current readiness.
+    pub fn is_valid(&self) -> bool {
+        self.client.is_some()
+    }
+
+    pub fn invalidate(&mut self) {
+        self.prepared = None;
+        self.features = None;
+        self.client = None;
+    }
+
+    pub fn verify_from(
+        &mut self,
+        binding: &Mouse,
+        source: u8,
+        target: u8,
+    ) -> Result<ControlStatus> {
+        // A new observation must never leave an earlier switch armed.
+        self.prepared = None;
+        let result = self.verify_inner(binding, source, target);
+        if result.is_err() {
+            self.invalidate();
+        }
+        result
+    }
+
+    /// Freshly verify before the caller repeats its volatile coordinator guards.
+    /// Call write_once immediately after those guards; do not retain preparation
+    /// across a queued operation, topology change or unrelated readiness check.
+    pub fn prepare_from(&mut self, binding: &Mouse, source: u8, target: u8) -> Result<()> {
+        self.verify_from(binding, source, target)?;
+        self.prepared = Some(target);
+        Ok(())
+    }
+
+    /// Consume preparation and connection before attempting exactly one write.
+    /// Public channels become protocol indices only here. No acknowledgement or
+    /// destination arrival is inferred, and this connection cannot retry.
+    pub fn write_once(&mut self) -> Result<()> {
+        let prepared = self.prepared.take();
+        let features = self.features.take();
+        let client = self.client.take();
+        let target = prepared.context("no prepared mouse control")?;
+        let features = features.context("mouse control capabilities invalidated")?;
+        let mut client = client.context("mouse control connection invalidated")?;
+        client.switch_once(features.change_host, target - 1)
+    }
+
+    fn verify_inner(&mut self, binding: &Mouse, source: u8, target: u8) -> Result<ControlStatus> {
+        ensure!(
+            (1..=3).contains(&source) && (1..=3).contains(&target) && source != target,
+            "source and target must be distinct channels in 1..3"
+        );
+        let client = self
+            .client
+            .as_mut()
+            .context("mouse control connection invalidated")?;
+        let features = match self.features {
+            Some(features) => features,
+            None => {
+                let features = ControlFeatures::discover(client)?;
+                self.features = Some(features);
+                features
+            }
+        };
+        let info = client.request(features.firmware, 0, &[])?;
+        ensure!(info.len() >= 13, "device info requires a long response");
+        let unit_id = info[1..5]
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect::<String>();
+        ensure!(
+            unit_id != "00000000" && unit_id.eq_ignore_ascii_case(&binding.expected_unit_id),
+            "physical mouse unit ID mismatch"
+        );
+        ensure!(
+            client.request(features.device_type, 2, &[])?[0] == 3,
+            "bound device does not identify as a mouse"
+        );
+        let hosts = client.request(features.change_host, 0, &[])?;
+        ensure!(
+            hosts[0] > 0 && hosts[1] < hosts[0],
+            "invalid ChangeHost status"
+        );
+        let status = ControlStatus {
+            host_count: hosts[0],
+            current_channel: hosts[1] + 1,
+        };
+        ensure!(
+            status.current_channel == source,
+            "mouse is not on the expected source channel"
+        );
+        ensure!(
+            (1..=status.host_count).contains(&target),
+            "destination channel is outside device capabilities"
+        );
+        Ok(status)
+    }
+}
+
 pub fn open(api: &HidApi, device: &Device, index: u8, report: u8) -> Result<Client<HidDevice>> {
     ensure!(
         device.vendor_id == 0x046d,

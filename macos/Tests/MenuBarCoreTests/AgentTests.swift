@@ -18,7 +18,7 @@ final class AgentTests: XCTestCase {
         status.consume(Data("{\"event\":\"mouse_arrival_confirmed\",\"locally_verified\":true}\n".utf8))
         XCTAssertEqual(status.text, "Following · arrival verified")
         status.consume(Data("{\"event\":\"evidence_reset\"}\n".utf8))
-        XCTAssertEqual(status.text, "Recovery required · restore peripherals")
+        XCTAssertEqual(status.text, "Refreshing device state · waiting for fresh evidence")
     }
 
     func testRecoveryStatesRemainNonAuthorizing() {
@@ -28,6 +28,22 @@ final class AgentTests: XCTestCase {
             XCTAssertFalse(status.invalid)
             XCTAssertNotEqual(status.text, "Following enabled")
         }
+    }
+
+    func testRecoveryMessagesDistinguishUncertaintyFromFreshObservation() {
+        var status = AgentStatus()
+        status.consume(Data("{\"event\":\"recovery_waiting\"}\n".utf8))
+        XCTAssertEqual(status.text, "Transfer outcome uncertain · waiting for mouse arrival")
+        status.consume(Data("{\"event\":\"switch_attempt\",\"outcome\":\"canceled_before_write\"}\n".utf8))
+        XCTAssertEqual(status.text, "Switch not sent · coordinating again")
+        status.consume(Data("{\"event\":\"source_only\"}\n".utf8))
+        XCTAssertEqual(status.text, "Source only · ready to release mouse")
+        status.consume(Data("{\"event\":\"recovery_resolved\"}\n".utf8))
+        XCTAssertNotEqual(status.text, "Following · arrival verified")
+        status.consume(Data("{\"event\":\"protocol_incompatible\"}\n".utf8))
+        XCTAssertEqual(status.terminalFailure, "Incompatible version · update sloppyMouse on both Macs")
+        status.consume(Data("{\"event\":\"reconnecting\"}\n".utf8))
+        XCTAssertEqual(status.text, status.terminalFailure)
     }
 
     func testMalformedAndOversizedOutputFailsClosed() {
