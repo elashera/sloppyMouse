@@ -113,7 +113,8 @@ fn clean_departure_and_arrival_preserve_health_epoch_but_reset_quarantine() {
 fn stable_connection_does_not_need_typing_but_requires_settling() {
     let mut guard = FollowGuard::new(ms(0), ms(0));
     guard.presence(1, ms(100), ms(100));
-    assert!(!guard.stable_presence(ms(2099)));
+    assert!(!guard.stable_presence(ms(599)));
+    assert!(guard.stable_presence(ms(600)));
     guard.sample(ms(1100), ms(1100));
     guard.sample(ms(2100), ms(2100));
     assert!(guard.stable_presence(ms(2100)));
@@ -141,7 +142,8 @@ fn topology_change_invalidates_same_count_and_preserves_settling() {
     guard.topology_changed(ms(2100));
     assert_eq!(guard.count(), 1);
     assert!(guard.epoch() > old_epoch);
-    assert!(!guard.stable_presence(ms(4099)));
+    assert!(!guard.stable_presence(ms(2599)));
+    assert!(guard.stable_presence(ms(2600)));
     assert!(!guard.activity(ms(2000), ms(2100)));
     guard.sample(ms(3000), ms(3000));
     guard.sample(ms(4100), ms(4100));
@@ -149,4 +151,30 @@ fn topology_change_invalidates_same_count_and_preserves_settling() {
     // Absence still never creates positive settled presence.
     guard.presence(0, ms(4200), ms(4200));
     assert!(!guard.stable_presence(ms(7000)));
+}
+
+#[test]
+fn quick_return_cancels_short_visit_and_requires_a_new_full_settle() {
+    let mut guard = FollowGuard::new(ms(0), ms(0));
+    guard.presence(1, ms(100), ms(100));
+    guard.presence(0, ms(550), ms(550));
+    assert!(!guard.stable_presence(ms(600)));
+    guard.presence(1, ms(650), ms(650));
+    assert!(!guard.stable_presence(ms(1149)));
+    assert!(guard.stable_presence(ms(1150)));
+}
+
+#[test]
+fn ordinary_topology_updates_cannot_shorten_wake_or_ambiguity_quarantine() {
+    let mut guard = FollowGuard::new(ms(0), ms(0));
+    guard.presence(1, ms(0), ms(0));
+    assert!(guard.sample(ms(100), ms(500)));
+    guard.topology_changed(ms(200));
+    assert!(!guard.stable_presence(ms(2099)));
+    assert!(guard.stable_presence(ms(2100)));
+    guard.presence(2, ms(2100), ms(2500));
+    guard.presence(1, ms(2200), ms(2600));
+    guard.topology_changed(ms(2300));
+    assert!(!guard.stable_presence(ms(4199)));
+    assert!(guard.stable_presence(ms(4200)));
 }

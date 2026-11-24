@@ -1,6 +1,6 @@
 # macOS menu bar
 
-The native app controls the connection-following Rust agent: connect the Keychron to a Mac and the mouse follows after about two seconds of settling, without typing. Both Macs need protocol 3; rebuild both agents/apps after updating, keeping local configuration files. Windows UI is not implemented.
+The native app controls the connection-following Rust agent: connect the Keychron to a Mac and the mouse follows after at least 500 ms of settling on an ordinary connection, without typing. Both Macs need protocol 3; rebuild both agents/apps after updating, keeping local configuration files. Windows UI is not implemented.
 
 ## First-run setup
 

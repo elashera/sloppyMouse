@@ -1,6 +1,7 @@
 //! Pure timing policy for the native follow observer, separate from diagnostics.
 use std::time::Duration;
 
+const CONNECTION_SETTLE: Duration = Duration::from_millis(500);
 const QUARANTINE: Duration = Duration::from_secs(2);
 const MAX_EVENT_AGE: Duration = Duration::from_millis(250);
 // A tiny clock-sampling skew may conservatively restart quarantine under load;
@@ -16,6 +17,7 @@ pub struct FollowGuard {
     epoch: u64,
     epoch_start: Duration,
     quiet_until: Duration,
+    recovery_until: Duration,
     last_absolute: Duration,
     last_continuous: Duration,
     last_activity: Option<Duration>,
@@ -28,6 +30,7 @@ impl FollowGuard {
             epoch: 1,
             epoch_start: absolute,
             quiet_until: absolute.saturating_add(QUARANTINE),
+            recovery_until: absolute,
             last_absolute: absolute,
             last_continuous: continuous,
             last_activity: None,
@@ -66,6 +69,7 @@ impl FollowGuard {
         self.last_continuous = continuous;
         if discontinuity {
             self.invalidate(absolute);
+            self.recovery_until = self.quiet_until;
         }
         discontinuity
     }
@@ -90,12 +94,17 @@ impl FollowGuard {
         } else {
             self.quarantine(absolute);
         }
+        if ambiguity {
+            self.recovery_until = self.quiet_until;
+        }
         true
     }
 
-    /// A connection is eligible only after the existing settling quarantine.
+    /// Ordinary connections settle quickly; topology churn cannot clear a recovery hold.
     pub fn stable_presence(&self, absolute: Duration) -> bool {
-        self.count == 1 && absolute >= self.quiet_until
+        self.count == 1
+            && absolute >= self.epoch_start.saturating_add(CONNECTION_SETTLE)
+            && absolute >= self.recovery_until
     }
 
     /// `timestamp` is the OS input timestamp, not callback delivery time.

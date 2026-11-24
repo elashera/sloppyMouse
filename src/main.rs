@@ -56,7 +56,7 @@ enum Command {
         #[arg(long)]
         output: PathBuf,
     },
-    /// Run experimental presence-only connection following (no keyboard opening on macOS); default dry-run never switches hardware.
+    /// Run experimental follow-on-connection (no typing required; no keyboard opening on macOS). Ordinary connections settle for 500 ms; default dry-run never switches hardware.
     Agent {
         #[arg(long)]
         config: PathBuf,

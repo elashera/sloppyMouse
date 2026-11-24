@@ -1,6 +1,6 @@
 # Follow the Keychron connection
 
-**Experimental, Mac ↔ Mac, Bluetooth only.** The Logitech follows the Mac where the bound Keychron connects, including reconnection. **No typing is required.** The keyboard connection must settle for about two seconds; then the source sends at most one physical mouse-channel change and the destination verifies arrival. This is connection following, not shortcut interception or input forwarding.
+**Experimental, Mac ↔ Mac, Bluetooth only.** The Logitech follows the Mac where the bound Keychron connects, including reconnection. **No typing is required.** An ordinary keyboard connection must be stable for at least 500 ms; then the source sends at most one physical mouse-channel change and the destination verifies arrival. This is connection following, not shortcut interception or input forwarding.
 
 **Update both Macs.** This version uses peer protocol 3 and rejects older follower versions. Existing configuration and pairing files stay unchanged. Connection-following success was user-reported after correcting permissions on 2026-10-26; independent and robustness acceptance remain pending. See [the evidence ledger](evidence.md). If the mouse and keyboard start on different Macs, enabling both updated agents may bring the mouse to the keyboard after settling.
 
@@ -74,7 +74,7 @@ Keep both original manual switches and a built-in trackpad available. For the fi
 ```
 
 1. Wait for `peer_authenticated` and `baseline_ready` on both. `baseline_ready` identifies the verified mouse owner; it does not require typing. With both peripherals on the same Mac, no mouse change is needed.
-2. Use the Keychron's original Bluetooth combination to select the second Mac. Do not type. Wait for its connection to settle (about two seconds, plus Bluetooth/coordination latency).
+2. Use the Keychron's original Bluetooth combination to select the second Mac. Do not type. Wait for its connection to settle (at least 500 ms for an ordinary switch, plus Bluetooth/coordination latency).
 3. Expect `follow_requested` on the second Mac, `switch_attempt` on the first, and `mouse_arrival_confirmed` with `locally_verified: true` on the second. Verify the pointer actually works there.
 4. Change the Keychron back to the first Mac without typing. Expect the reverse path and physical pointer operation.
 5. Reconnect the Keychron to a Mac: that connection is also a valid destination. Activity from the built-in keyboard alone must not initiate a request.
@@ -119,7 +119,7 @@ The macOS follower now watches the bound physical keyboard's IOKit service, with
 
 - Arrival/termination notifications invalidate continuity; bounded fresh registry snapshots reconcile current services before settled-presence heartbeats. A failed or malformed snapshot is unavailable, never clean absence. A successful empty lookup is clean absence.
 - Existing local selectors remain valid: serial/path checks, Bluetooth transport, keyboard usage (including secondary usage pairs), and one matching physical service. Karabiner's virtual keyboard is not a substitute.
-- The two-second settling period, sleep/clock discontinuity checks, Input Monitoring and console-session gates, separate secure-input destination eligibility, authenticated positive destination evidence and prewrite source revalidation remain. Registry observation does not remove all app permission requirements or certify screen-lock detection.
+- The 500 ms settling period (2 s after a sleep/clock discontinuity or ambiguous match), sleep/clock discontinuity checks, Input Monitoring and console-session gates, separate secure-input destination eligibility, authenticated positive destination evidence and prewrite source revalidation remain. Registry observation does not remove all app permission requirements or certify screen-lock detection.
 - A disconnect/reconnect collapsed between snapshots invalidates continuity but does not invent a new arrival token. An already-consumed connection is not retried without an observed absence and new arrival.
 - No pairing, credentials, mouse-control protocol or automatic-start behavior changes. The separate `observe` input diagnostic still uses IOHIDManager and may conflict with Karabiner's exclusive access; it is not a prerequisite for following.
 

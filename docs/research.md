@@ -2,7 +2,7 @@
 
 ## Connection-following policy update
 
-The user now explicitly accepts connection/reconnection as the destination signal; human profile-switch intent is not required. Peer protocol 3 retains native stable-presence confirmations after the existing two-second quarantine, with fresh authenticated peer evidence and a single attempt per connection. Initial split peripherals can reconcile without typing. Both Macs must update; older typing-mode success does not validate this new physical behavior. See [the evidence ledger](evidence.md) for current user-reported success and remaining physical acceptance; protocol facts below are distinct from hardware coverage.
+The user now explicitly accepts connection/reconnection as the destination signal; human profile-switch intent is not required. Peer protocol 3 retains native stable-presence confirmations after 500 ms of ordinary connection stability (2 s after a clock discontinuity or ambiguous match), with fresh authenticated peer evidence and a single attempt per connection. Initial split peripherals can reconcile without typing. Both Macs must update; older typing-mode success does not validate this new physical behavior. See [the evidence ledger](evidence.md) for current user-reported success and remaining physical acceptance; protocol facts below are distinct from hardware coverage.
 
 ## What is supported by evidence
 
