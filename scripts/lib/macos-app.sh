@@ -22,6 +22,7 @@ build_bundle() {
     cp "$bin/SloppyMouseMenuBar" "$app/Contents/MacOS/"
     cp "target/$rust_profile/sloppymouse" "$app/Contents/Helpers/"
     cp macos/Info.plist "$app/Contents/"
+    cp macos/Resources/AppIcon.icns "$app/Contents/Resources/"
     cp docs/*.md "$app/Contents/Resources/"
     # Local ad-hoc signing; no credentials or distribution service.
     codesign --force --sign - "$app/Contents/Helpers/sloppymouse"

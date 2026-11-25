@@ -4,6 +4,7 @@
 <dict>
     <key>CFBundleIdentifier</key><string>org.sloppymouse.menubar</string>
     <key>CFBundleName</key><string>sloppyMouse</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundleExecutable</key><string>SloppyMouseMenuBar</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
