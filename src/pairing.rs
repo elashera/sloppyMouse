@@ -2,6 +2,7 @@
 mod network;
 mod pake;
 mod storage;
+pub(crate) use storage::ManagedSession;
 
 use crate::{agent_config, config::Config};
 use anyhow::{Context, Result, bail, ensure};

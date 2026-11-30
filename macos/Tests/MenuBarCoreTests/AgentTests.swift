@@ -21,6 +21,32 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(status.text, "Refreshing device state · waiting for fresh evidence")
     }
 
+    func testPeerRediscoveryEndsOnAuthenticationAndAnEvidenceWaitNamesTheBlocker() {
+        var status = AgentStatus()
+        func feed(_ event: String) { status.consume(Data((event + "\n").utf8)) }
+        feed(#"{"event":"peer_unavailable"}"#)
+        XCTAssertTrue(status.seekingPeer)
+        feed(#"{"event":"peer_authenticated"}"#)
+        XCTAssertFalse(status.seekingPeer)
+        feed(#"{"event":"evidence_wait","reason":"peer_observer"}"#)
+        XCTAssertTrue(status.text.contains("other Mac"))
+        XCTAssertFalse(status.seekingPeer)
+        feed(#"{"event":"reconnecting"}"#)
+        XCTAssertTrue(status.seekingPeer)
+    }
+
+    func testRecoveryCompletionKeepsConfirmedArrivalOnBothMenus() {
+        for local in [true, false] {
+            var status = AgentStatus()
+            for event in ["mouse_arrival_confirmed", "recovery_resolved"] {
+                let bytes = try! JSONSerialization.data(withJSONObject:
+                    ["event": event, "reason": "verified_mouse_arrival", "locally_verified": local])
+                status.consume(bytes + Data([10]))
+                XCTAssertEqual(status.text, local ? "Following · arrival verified" : "Following · mouse verified on the other Mac")
+            }
+        }
+    }
+
     func testRecoveryStatesRemainNonAuthorizing() {
         var status = AgentStatus()
         for event in ["session_suspended", "reconnecting", "recovery_waiting", "peer_unavailable"] {

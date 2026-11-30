@@ -20,7 +20,8 @@ The assistant stores private local device setup under `~/Library/Application Sup
 
 The app stores a private local profile under `~/Library/Application Support/sloppyMouse/pairs/`, outside the installed application. It contains a fresh random shared credential, a copy of **this Mac's** binding, follower configuration and peer-discovery identifiers. The temporary code is not the saved credential.
 
-Closing the app, rebooting or replacing the app bundle does not delete this profile. The app remembers it and re-resolves the saved peer's network address before following starts, so an IPv4 address change does not itself require pairing again. Both apps must be open for saved-peer discovery. Launching the app still does not start following. After reboot, open both apps and click **Connect** on each; there is no login item or automatic session restoration.
+The saved credential survives updates and reboots. Connect tries the last saved address and refreshes it through Bonjour during a network outage or DHCP change. For automatic startup after login, enable **Connection Options → Reconnect at Login** on both Macs. Pause suspends restoration until Connect. [Menu-bar guide](menu-bar.md#reconnect-after-restarting-the-macs).
+
 
 **Connect** reloads and resolves the saved relationship after a temporary failure. **Connection Options → Select Saved Pair** only selects a retained pair without connecting. **Connection Options → Forget Pair…** requires confirmation and removes only this Mac's managed profile. It does not remotely erase the other Mac. To fully remove the relationship, forget it on both Macs. An earlier manual configuration, if retained, is a separate credential and is not revoked by forgetting the new profile.
 
@@ -33,7 +34,7 @@ The app never overwrites the original `.local/agent.json`, bindings or key. An e
 | No offer found | Check both apps, an active code window, IPv4 LAN, Bonjour/local-network permission and permitted firewall rules. Discovery does not cross every VLAN/VPN or isolated Wi-Fi network. |
 | Code rejected or expired | Create a new code on the first Mac; enter it once on the other. Do not reuse an old offer. |
 | Device/group/channel mismatch | Use **Set Up Devices…** on each Mac to select the same physical peripherals on their respective Bluetooth channels, then pair again. The app does not overwrite mismatches or copy remote OS selectors. |
-| Saved peer unavailable | Open its app and retry explicitly. Do not re-pair just because its address changed. |
+| Saved peer unavailable | Open the saved peer app and resume it if paused. The connecting Mac keeps trying on the local network. |
 | Incomplete/uncertain pairing | Check both Macs. If only one shows the **new** pairing, forget that new pair there before creating another code. Do not delete an unrelated older working configuration. |
 | Managed profile invalid | Do not weaken file permissions or move a different computer's profile into place. Use **Set Up Devices…** and pair again; forget a broken saved pair only explicitly. |
 
@@ -43,7 +44,7 @@ Commitment is local, not a distributed transaction: a last-message failure can l
 
 - Bonjour advertises an explicit offer or saved opaque service identifier. It never advertises the code, credential or hardware unit identifiers, and it does not authenticate a peer.
 - OPAQUE authenticates knowledge of the short code; the offering helper creates its temporary password record locally and accepts no remote registration. A domain-separated key establishes a separate Noise pairing channel for confirmation, metadata checks and delivery of a fresh random follower credential.
-- The existing follower retains its protocol-2 identity, channel and one-write guards. Pairing roles are temporary, not a fixed mouse master.
+- The existing follower retains its protocol-3 identity, channel and one-write guards. Pairing roles are temporary, not a fixed mouse master.
 - Managed profile directories are private (`0700`), files private (`0600`); the helper validates managed paths and refuses symlinks/unsafe files. New pairing never overwrites an existing profile.
 - `opaque-ke` has a historical independently audited lineage, **not an independent audit of this app or its current dependency version**. This implementation still needs executed security/regression checks before a readiness claim.
 

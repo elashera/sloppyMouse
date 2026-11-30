@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import MenuBarCore
 
 // Native menu-bar controls: status first, explicit action second, setup and exit last.
@@ -8,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var timer: Timer?
     private var statusRow: NSMenuItem!
     private var toggleRow: NSMenuItem!
+    private var loginRow: NSMenuItem!
     private var configRow: NSMenuItem!
     private var pairingRow: NSMenuItem!
     private var savedPairRow: NSMenuItem!
@@ -45,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let optionsRow = add("Connection Options", action: nil, to: menu)
         optionsRow.isEnabled = true
         optionsRow.submenu = options
+        loginRow = add("Reconnect at Login", action: #selector(toggleLogin), to: options)
         pairingRow = add("Change Mac…", action: #selector(openPairing), to: options)
         savedPairRow = add("Select Saved Pair", action: #selector(selectSavedPair), to: options)
         forgetPairRow = add("Forget Pair…", action: #selector(forgetSavedPair), to: options)
@@ -63,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pairing.isFollowing = { [weak self] in self?.agent.active ?? false }
         pairing.setupActive = { [weak self] in self?.setup.busy ?? false }
         pairing.onChange = { [weak self] in self?.refresh() }
+        pairing.onRemoveLoginPair = { [weak self] in self?.configureLogin(false) }
         pairing.onPaired = { [weak self] in self?.connectSaved() }
         setup.canBegin = { [weak self] in
             guard let self else { return false }
@@ -77,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshPermissions()
         if preferences.localSetup == nil { setup.openWindow() }
         else if preferences.config == nil { pairing.openWindow() }
+        else if preferences.resumeAtLogin && SMAppService.mainApp.status == .enabled { connectSaved() }
         else { pairing.loadSaved() }
         let poller = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -84,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.agent.poll()
             if agentWasActive && !self.agent.active { self.pairing.followingDidStop(self.agent.status.text) }
             self.pairing.poll()
+            if self.agent.active && !self.agent.stopping && self.agent.status.seekingPeer { self.pairing.refreshPeerAddress() }
             self.setup.poll()
             self.refresh()
             if self.quitting && !self.agent.active && !self.pairing.activeChild && !self.setup.activeChild {
@@ -94,7 +100,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         RunLoop.main.add(poller, forMode: .common)
     }
 
-    func menuWillOpen(_ menu: NSMenu) { refreshPermissions() }
+    func menuWillOpen(_ menu: NSMenu) {
+        refreshPermissions()
+        loginRow.title = preferences.loginPairSelected && SMAppService.mainApp.status != .enabled
+            ? "Reconnect at Login (Check Login Items)" : "Reconnect at Login"
+    }
     func applicationDidBecomeActive(_ notification: Notification) { refreshPermissions() }
 
     @objc private func refreshPermissions() {
@@ -116,6 +126,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusRow.title = status == "Disabled" ? "Paused · Click Connect on both Macs" : String(status.prefix(100))
         toggleRow.title = agent.active || connection.pending ? "Pause" : "Connect"
         toggleRow.isEnabled = !quitting && !agent.stopping && (agent.active || connection.pending || (!pairing.workflowActive && !setup.busy))
+        loginRow.state = preferences.loginPairSelected ? .on : .off
+        loginRow.isEnabled = !quitting && preferences.usesPair && !setup.busy &&
+            (agent.active || !pairing.workflowActive)
         pairingRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy
         savedPairRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy && preferences.profile != nil
         forgetPairRow.isEnabled = !quitting && !agent.active && !pairing.workflowActive && !setup.busy && preferences.profile != nil
@@ -145,9 +158,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectSavedPair() { pairing.loadSaved(select: true) }
     @objc private func forgetSavedPair() { pairing.forget() }
 
+    @objc private func toggleLogin() {
+        configureLogin(!preferences.loginPairSelected)
+    }
+
+    private func configureLogin(_ enable: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            if enable {
+                if service.status != .enabled && service.status != .requiresApproval { try service.register() }
+            } else if service.status == .enabled || service.status == .requiresApproval {
+                try service.unregister()
+            }
+            preferences.setLoginPair(enable)
+            if enable && service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "Could not change Reconnect at Login"
+            alert.informativeText = "Check sloppyMouse in System Settings → General → Login Items."
+            alert.runModal()
+        }
+        refresh()
+    }
+
     @objc private func toggleConnection() {
-        if agent.active { connection.cancel(); agent.stop(); return }
+        if agent.active { preferences.setLoginPaused(true); connection.cancel(); agent.stop(); return }
         if connection.pending {
+            preferences.setLoginPaused(true)
             connection.cancel()
             pairing.cancelConnection()
             refresh()
@@ -155,6 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         guard !pairing.workflowActive, !setup.busy, !quitting else { return }
         if preferences.usesPair {
+            preferences.setLoginPaused(false)
             connectSaved()
         } else if let config {
             // Preserve explicitly selected legacy configurations.
@@ -170,21 +208,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !agent.active, !pairing.workflowActive, !setup.busy, !quitting else { return }
         let token = connection.begin()
         pairing.loadSaved { [weak self] loaded in
-            guard let self, self.connection.accepts(token), !self.quitting else { return }
-            guard loaded else { _ = self.connection.finish(token); self.refresh(); return }
-            self.pairing.prepareForFollowing { [weak self] config in
-                guard let self, self.connection.finish(token), !self.quitting else { return }
-                if let config { self.startConnection(config: config) }
-                self.refresh()
+            guard let self, self.connection.finish(token), !self.quitting else { return }
+            if loaded, self.preferences.usesPair, let config = self.pairing.profile?.config {
+                self.startConnection(config: config, savedPair: true)
             }
+            self.refresh()
         }
         refresh()
     }
 
-    private func startConnection(config: URL) {
+    private func startConnection(config: URL, savedPair: Bool = false) {
         guard !agent.active, !pairing.workflowActive, !setup.busy, !quitting else { return }
         pairing.followingWillStart()
-        do { try agent.start(config: config) }
+        do { try agent.start(config: config, savedPair: savedPair) }
         catch {
             pairing.followingDidStop("Could not connect · Check setup and permissions, then retry Connect")
             let alert = NSAlert()

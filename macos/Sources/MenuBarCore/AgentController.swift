@@ -8,17 +8,18 @@ public final class AgentController {
     public private(set) var stopping = false
     private let executable: URL
     private var process: Process?
+    private var lifetime: Pipe?
     private var output: Pipe?
     private var errors: Pipe?
     private var failure: String?
 
     public init(executable: URL) { self.executable = executable }
 
-    public func arguments(config: URL) -> [String] {
-        ["agent", "--config", config.path, "--seconds", "43200", "--execute"]
+    public func arguments(config: URL, savedPair: Bool = false) -> [String] {
+        ["agent", "--config", config.path] + (savedPair ? ["--saved-pair-session"] : ["--seconds", "43200"]) + ["--execute"]
     }
 
-    public func start(config: URL) throws {
+    public func start(config: URL, savedPair: Bool = false) throws {
         guard !active else { throw NSError(domain: "SloppyMouse", code: 1) }
         status = AgentStatus()
         failure = nil
@@ -26,8 +27,9 @@ public final class AgentController {
         let child = Process()
         let stdout = Pipe(), stderr = Pipe()
         child.executableURL = executable
-        child.arguments = arguments(config: config)
-        child.standardInput = FileHandle.nullDevice
+        child.arguments = arguments(config: config, savedPair: savedPair)
+        let owner = savedPair ? Pipe() : nil
+        child.standardInput = owner.map { $0 as Any } ?? FileHandle.nullDevice
         child.standardOutput = stdout
         child.standardError = stderr
         for pipe in [stdout, stderr] {
@@ -40,6 +42,8 @@ public final class AgentController {
         // Parent must not keep the write ends alive after the child exits.
         try? stdout.fileHandleForWriting.close()
         try? stderr.fileHandleForWriting.close()
+        try? owner?.fileHandleForReading.close()
+        lifetime = owner
         process = child
         output = stdout
         errors = stderr
@@ -48,6 +52,8 @@ public final class AgentController {
 
     public func stop() {
         guard let child = process else { return }
+        try? lifetime?.fileHandleForWriting.close()
+        lifetime = nil
         stopping = true
         status.text = "Stopping · wait for agent exit"
         if child.isRunning { child.terminate() }
@@ -74,6 +80,7 @@ public final class AgentController {
         guard !child.isRunning else { return }
         let stopped = stopping
         let exitCode = child.terminationStatus
+        lifetime = nil
         process = nil
         output = nil
         errors = nil

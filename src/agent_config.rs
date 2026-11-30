@@ -8,7 +8,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
 };
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AgentConfig {
     pub version: u8,
@@ -58,7 +58,7 @@ impl AgentConfig {
         );
         Ok(())
     }
-    pub fn load(path: &Path) -> Result<(Self, Config)> {
+    fn read(path: &Path) -> Result<Self> {
         let mut c: Self = serde_json::from_slice(&read_bounded(path, 65536)?)?;
         let parent = path.parent().unwrap_or(Path::new("."));
         if c.binding.is_relative() {
@@ -67,6 +67,28 @@ impl AgentConfig {
         if c.key.is_relative() {
             c.key = parent.join(&c.key);
         }
+        Ok(c)
+    }
+    /// Bonjour may change the dial address. All trust and device settings stay
+    /// pinned to the original session, including the expected peer port.
+    #[cfg(unix)]
+    pub(crate) fn refreshed_peer(&self, mut updated: Self) -> Result<SocketAddr> {
+        let peer = std::mem::replace(&mut updated.peer, self.peer);
+        ensure!(
+            updated == *self && peer.port() == self.peer.port(),
+            "saved pair configuration changed"
+        );
+        let std::net::IpAddr::V4(ip) = peer.ip() else {
+            anyhow::bail!("saved peer needs IPv4")
+        };
+        ensure!(
+            (1..224).contains(&ip.octets()[0]),
+            "invalid saved peer address"
+        );
+        Ok(peer)
+    }
+    pub fn load(path: &Path) -> Result<(Self, Config)> {
+        let c = Self::read(path)?;
         let binding: Config = serde_json::from_slice(&read_bounded(&c.binding, 65536)?)?;
         binding.validate()?;
         c.validate_binding(&binding)?;

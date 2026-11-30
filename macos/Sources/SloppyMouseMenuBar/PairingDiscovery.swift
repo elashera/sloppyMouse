@@ -20,6 +20,8 @@ final class PairingDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDel
     private var peer: PairingProfile?
     private var timeout: Timer?
     private var offerAdvertisement: NetService?
+    private var advertisedProfile: PairingProfile?
+    private var publishRetry: Timer?
     private var pairAdvertisement: NetService?
 
     func browseOffers() {
@@ -76,7 +78,9 @@ final class PairingDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDel
     }
 
     func advertisePair(_ profile: PairingProfile) {
+        if advertisedProfile == profile && pairAdvertisement != nil { return }
         stopPair()
+        advertisedProfile = profile
         let service = NetService(domain: "local.", type: "_sloppymouse._tcp.",
                                  name: profile.localService, port: Int32(profile.localPort))
         service.delegate = self
@@ -92,6 +96,9 @@ final class PairingDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDel
     }
 
     func stopPair() {
+        advertisedProfile = nil
+        publishRetry?.invalidate()
+        publishRetry = nil
         pairAdvertisement?.delegate = nil
         pairAdvertisement?.stop()
         pairAdvertisement = nil
@@ -163,7 +170,12 @@ final class PairingDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDel
         guard sender === offerAdvertisement || sender === pairAdvertisement else { return }
         onStatus?("Local advertisement failed. Check Local Network permission or another running copy.")
         if sender === offerAdvertisement { stopOffer() }
-        if sender === pairAdvertisement { stopPair() }
+        if sender === pairAdvertisement, let profile = advertisedProfile {
+            stopPair()
+            let retry = Timer(timeInterval: 5, repeats: false) { [weak self] _ in self?.advertisePair(profile) }
+            publishRetry = retry
+            RunLoop.main.add(retry, forMode: .common)
+        }
     }
 
     func netServiceDidResolveAddress(_ sender: NetService) {

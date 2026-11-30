@@ -128,7 +128,7 @@ fn reset_stale_pending_and_new_connection_never_duplicate_a_write() {
     let a = pump(&mut c, &s, 10, 30);
     assert!(!a.iter().any(|(_, a)| matches!(a, Action::Switch(_))));
     assert!(c.iter().all(|c| c.control().request.is_none()));
-    // A real disconnect/reconnect is a fresh allowed destination signal.
+    // A keyboard reconnect cannot resolve a possibly submitted mouse write.
     s[1].count = Some(0);
     pump(&mut c, &s, 40, 3);
     s[1].count = Some(1);
@@ -138,6 +138,17 @@ fn reset_stale_pending_and_new_connection_never_duplicate_a_write() {
         a.iter()
             .filter(|(_, a)| matches!(a, Action::Switch(_)))
             .count(),
-        1
+        0
+    );
+    assert!(c.iter().all(Core::recovering));
+    s[0].mouse = false;
+    s[1].mouse = true;
+    let arrived = pump(&mut c, &s, 51, 4);
+    assert_eq!(
+        arrived
+            .iter()
+            .filter(|(_, a)| matches!(a, Action::Arrived { .. }))
+            .count(),
+        2
     );
 }

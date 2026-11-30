@@ -17,6 +17,7 @@ final class PairingCoordinator {
     var setupActive: () -> Bool = { false }
     var isFollowing: () -> Bool = { false }
     var onChange: (() -> Void)?
+    var onRemoveLoginPair: (() -> Void)?
     var onPaired: (() -> Void)?
     private(set) var profile: PairingProfile?
     private(set) var status: String?
@@ -99,35 +100,31 @@ final class PairingCoordinator {
         } catch { setStatus("Could not load saved pair. Retry Connect; no configuration was changed."); completion?(false) }
     }
 
-    func prepareForFollowing(_ completion: @escaping (URL?) -> Void) {
-        guard !busy, !isFollowing(), !setupActive(), !finishing, preferences.usesPair else { completion(nil); return }
-        guard let profile else {
-            setStatus("Saved pair is unavailable. Retry Connect or choose Change Mac."); completion(nil); return
-        }
+    private var nextLookup: TimeInterval = 0
+    private var preparedEndpoint: String?
+
+    // The child immediately uses the last saved endpoint. While it is looking
+    // for the peer, Bonjour can update the dial address without restarting it.
+    func refreshPeerAddress() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now >= nextLookup, !busy, isFollowing(), !finishing,
+              preferences.usesPair, let profile, profile.profile == preferences.profile else { return }
+        nextLookup = now + 4
         let token = nextGeneration()
         resolving = true
-        setStatus("Finding saved peer on this network…")
-        changed()
         discovery.resolvePeer(profile) { [weak self] result in
             guard let self, self.generation.accepts(token), !self.finishing else { return }
             self.resolving = false
-            switch result {
-            case .failure:
-                self.setStatus("Saved Mac unavailable. Open the app on both Macs on the same network, then retry Connect.")
-                completion(nil)
-            case .success(let endpoint):
-                do {
-                    try self.run(.profile(.prepare, profile: profile.profile, endpoint: endpoint),
-                                 message: "Preparing saved peer address…", failure: { completion(nil) }) { [weak self] event in
-                        guard let self, case .prepared(let config) = event, config == profile.config else {
-                            self?.setStatus("Prepared configuration was rejected. Not connected."); completion(nil); return
-                        }
-                        self.setStatus("Saved Mac found · Connecting…")
-                        completion(config)
+            guard self.isFollowing(), case .success(let endpoint) = result,
+                  self.preparedEndpoint != endpoint else { return }
+            do {
+                try self.run(.profile(.prepare, profile: profile.profile, endpoint: endpoint),
+                             message: "Refreshing saved peer address…") { [weak self] event in
+                    if case .prepared(let config) = event, config == profile.config {
+                        self?.preparedEndpoint = endpoint
                     }
-                } catch { self.setStatus("Could not prepare saved Mac. Retry Connect."); completion(nil) }
-            }
-            self.changed()
+                }
+            } catch { self.setStatus("Waiting to refresh saved peer address…") }
         }
     }
 
@@ -146,7 +143,9 @@ final class PairingCoordinator {
         do {
             try run(.profile(.forget, profile: saved), message: "Forgetting saved pair…") { [weak self] event in
                 guard let self, case .forgotten = event else { return }
+                let removeLogin = self.preferences.loginPairSelected
                 self.preferences.forget()
+                if removeLogin { self.onRemoveLoginPair?() }
                 self.profile = nil
                 self.discovery.stopPair()
                 self.setStatus("Pair forgotten locally · Following disabled")
@@ -157,11 +156,13 @@ final class PairingCoordinator {
     func cancelConnection() { cancel(message: "Paused · Pair saved") }
 
     func followingWillStart() {
+        nextLookup = 0
+        preparedEndpoint = nil
         cancel(message: "Connecting · Pause before changing Mac.")
         window?.close()
     }
 
-    func followingDidStop(_ message: String) { setStatus(message) }
+    func followingDidStop(_ message: String) { cancel(message: message) }
 
     func shutdown() {
         finishing = true
@@ -214,7 +215,9 @@ final class PairingCoordinator {
     private func accept(_ event: PairingEvent) {
         guard case .paired(let profile) = event else { return }
         pairedInWindow = true
+        let removeLogin = preferences.loginPairSelected && preferences.profile != profile.profile
         preferences.remember(profile)
+        if removeLogin { onRemoveLoginPair?() }
         self.profile = profile
         discovery.advertisePair(profile)
         setStatus("Pair saved · Connecting…")
@@ -224,7 +227,7 @@ final class PairingCoordinator {
     }
 
     private func run(_ command: PairingCommand, message: String, failure: (() -> Void)? = nil, success: @escaping (PairingEvent) -> Void) throws {
-        guard !busy, !isFollowing(), !setupActive(), !finishing else { throw PairingError.busy }
+        guard !busy, (!isFollowing() || command.operation == .prepare), !setupActive(), !finishing else { throw PairingError.busy }
         let token = nextGeneration()
         helper.onEvent = { [weak self] event in
             guard let self, self.generation.accepts(token), !self.finishing else { return }

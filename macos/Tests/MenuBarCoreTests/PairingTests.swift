@@ -28,6 +28,27 @@ final class PairingTests: XCTestCase {
         return profile
     }
 
+    func testLoginRestoreBelongsToOnePairAndPauseSurvivesRelaunch() throws {
+        let name = "login-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let preferences = PairingPreferences(defaults: defaults)
+        preferences.remember(try profile())
+        XCTAssertFalse(preferences.resumeAtLogin)
+        preferences.setLoginPair(true)
+        XCTAssertTrue(PairingPreferences(defaults: defaults).resumeAtLogin)
+        preferences.setLoginPaused(true)
+        XCTAssertFalse(PairingPreferences(defaults: defaults).resumeAtLogin)
+        preferences.setLoginPaused(false)
+        XCTAssertTrue(preferences.resumeAtLogin)
+        preferences.selectManual(URL(fileURLWithPath: "/separate/manual.json"))
+        preferences.selectSaved(try profile())
+        XCTAssertFalse(preferences.resumeAtLogin)
+        preferences.setLoginPair(true)
+        preferences.forget()
+        XCTAssertFalse(preferences.resumeAtLogin)
+    }
+
     func testCommandsUsePrivateVersionedPayloadNotArguments() throws {
         let binding = URL(fileURLWithPath: "/private/local/binding.json")
         let command = try PairingCommand.join(binding: binding, channel: 2, endpoint: "192.168.1.5:24873",

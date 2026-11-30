@@ -60,6 +60,9 @@ enum Command {
     Agent {
         #[arg(long)]
         config: PathBuf,
+        /// Menu-bar saved pair: follow while the owning stdin pipe stays open and refresh the peer address on redial.
+        #[arg(long, conflicts_with = "seconds")]
+        saved_pair_session: bool,
         /// Allow one guarded mouse switch per fresh authorized request.
         #[arg(long)]
         execute: bool,
@@ -199,11 +202,19 @@ fn run(command: Command) -> Result<()> {
         }
         Command::Agent {
             config,
+            saved_pair_session,
             execute,
             seconds,
         } => {
-            let (c, binding) = agent_config::AgentConfig::load(&config)?;
-            agent::run(&c, &binding, execute, seconds)
+            if saved_pair_session {
+                #[cfg(unix)]
+                return agent::run_saved_pair(execute, &config);
+                #[cfg(not(unix))]
+                anyhow::bail!("saved pair sessions require macOS");
+            } else {
+                let (c, binding) = agent_config::AgentConfig::load(&config)?;
+                agent::run(&c, &binding, execute, seconds)
+            }
         }
         Command::BindBluetooth {
             keyboard_path,

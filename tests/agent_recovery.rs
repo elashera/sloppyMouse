@@ -295,3 +295,98 @@ fn late_prewrite_cancellation_can_rearm_after_destination_dropped_volatile_pendi
         "late definite cancellation is correlated to its exact consumed request"
     );
 }
+
+#[test]
+fn reconnect_with_temporarily_missing_observer_resumes_the_original_unsent_request() {
+    let mut cores = pair();
+    let mut s = samples();
+    prime(&mut cores, &s);
+    let id = cores[1].control().request.unwrap().id;
+    for core in &mut cores {
+        core.interrupt();
+    }
+    s[0].count = None;
+    s[1].epoch += 1;
+    s[1].presence_age_ms = None;
+    for core in &mut cores {
+        core.step(100, &s, &Control::default());
+    }
+    assert!(cores[1].control().request.is_none());
+    s[0].count = Some(0);
+    s[1].presence_age_ms = Some(0);
+    let mut sent = Vec::new();
+    for tick in 2..12 {
+        let frames = [cores[0].control(), cores[1].control()];
+        for i in 0..2 {
+            for action in cores[i].step(20_000 + tick * 100, &s, &frames[1 - i]) {
+                if let Action::Switch(r) = action {
+                    sent.push(r.id);
+                }
+            }
+        }
+    }
+    assert_eq!(sent, [id]);
+}
+
+#[test]
+fn a_restarted_destination_adopts_the_surviving_sources_transfer() {
+    let mut old = pair();
+    let mut s = samples();
+    let id = submitted(&mut old, &s);
+    let mut fresh = Core::new("desk".into(), ["a".into(), "b".into()], 1, "new".into());
+    for t in 0..4 {
+        fresh.step(t, &s, &Control::default());
+    }
+    assert_ne!(fresh.control().request.unwrap().id, id);
+    fresh.step(100, &s, &old[0].control());
+    assert_eq!(fresh.control().recovery.map(|r| r.id), Some(id.clone()));
+    assert!(fresh.control().request.is_none());
+    s[0].mouse = false;
+    s[1].mouse = true;
+    assert!(
+        matches!(fresh.step(200, &s, &old[0].control()).as_slice(), [Action::Arrived { id: got, .. }] if got == &id)
+    );
+}
+
+#[test]
+fn renewed_epoch_adopts_the_original_sources_outcome_without_a_second_write() {
+    let mut c = pair();
+    let mut s = samples();
+    let original = submitted(&mut c, &s);
+    // The write was attempted but the destination received no acknowledgement.
+    c[1].interrupt();
+    s[1].epoch += 1;
+    c[1].step(30_000, &s, &Control::default());
+    let renewed = c[1].control().request.unwrap();
+    assert_eq!(renewed.id, original);
+    assert_eq!(renewed.epoch, s[1].epoch);
+    c[1].peer_restarted();
+    for now in 30_001..30_020 {
+        let sent = [c[0].control(), c[1].control()];
+        for i in 0..2 {
+            assert!(
+                !c[i]
+                    .step(now, &s, &sent[1 - i])
+                    .iter()
+                    .any(|a| matches!(a, Action::Switch(_)))
+            );
+        }
+    }
+    assert!(c.iter().all(Core::recovering));
+    assert_eq!(c[1].control().recovery.unwrap().epoch, renewed.epoch - 1);
+    s[0].mouse = false;
+    s[1].mouse = true;
+    let mut arrivals = 0;
+    for now in 30_020..30_030 {
+        let sent = [c[0].control(), c[1].control()];
+        for i in 0..2 {
+            for action in c[i].step(now, &s, &sent[1 - i]) {
+                if matches!(action, Action::Arrived { .. }) {
+                    arrivals += 1;
+                }
+                assert!(!matches!(action, Action::Switch(_)));
+            }
+        }
+    }
+    assert_eq!(arrivals, 2);
+}

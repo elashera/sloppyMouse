@@ -1,10 +1,10 @@
 # sloppyMouse
 
-Local hardware switching: the Logitech mouse follows the Mac where the Keychron connects, without typing, Logitech software or input forwarding. **Experimental Mac ↔ Mac connection-following is implemented.** Earlier protocol 2 following was user-reported working; the new protocol 3 recovery/control path has compile/static checks only, with physical and robustness acceptance pending. Both Macs must run peer protocol 3; older follower versions are incompatible. Existing pairing/configuration files are unchanged.
+Local hardware switching: the Logitech mouse follows the Mac where the Keychron connects, without typing, Logitech software or input forwarding. **Experimental Mac ↔ Mac connection-following is implemented.** Earlier protocol 2 following was user-reported working; the new protocol 3 recovery/control path has hardware-free recovery tests, with physical acceptance pending. Both Macs must run peer protocol 3; older follower versions are incompatible. Existing pairing/configuration files are unchanged.
 
 ## Start here
 
-- **Already configured:** use the [macOS menu-bar app](docs/menu-bar.md), enabling and confirming on both Macs.
+- **Already configured:** use the [macOS menu-bar app](docs/menu-bar.md), and choose Connect on both Macs. Enable **Connection Options → Reconnect at Login** on each for automatic restoration.
 - **First setup:** open the app's [first-run assistant](docs/menu-bar.md#first-run-setup), select your devices, then use [persistent code pairing](docs/pairing.md). No JSON files, terminal commands or key transfer are required. [Manual CLI setup](docs/follow-connection.md) remains available. The new pairing implementation still needs executed validation.
 - **Troubleshooting or contributing:** see the [documentation index](docs/README.md), [verified/pending evidence](docs/evidence.md) and [contributor instructions](AGENTS.md).
 

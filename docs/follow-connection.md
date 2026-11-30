@@ -145,8 +145,11 @@ mouse write whose arrival is unknown. Pairing credentials are unchanged.
 - Missing permissions, unavailable session, or sleeping/offline source: wait or
   report the specific unavailable state, without treating it as keyboard absence.
 - Pause and Quit end the owned session. The app does not restart a crashed helper.
-  The 12-hour session cap remains. Runtime transfer history is not a crash-persistent
-  journal; do not use restarting both agents as a blind retry of an uncertain write.
+  Managed sessions use an owner pipe and have no 12-hour deadline. Before queuing a
+  physical write, the source publishes the exact transfer ID in its private pair
+  directory. Restarting either or both saved sessions restores that hold until
+  fresh destination arrival or a definite prewrite cancellation resolves it.
+  The bounded manual CLI retains only process-local history.
 
 Control readiness no longer needs the full diagnostic name/capability query on
 every cycle. The connection-scoped control cache resolves feature indices once,
@@ -154,6 +157,10 @@ then freshly checks physical unit, device type and channel. Errors invalidate th
 cache. A write consumes its preparation and connection before the single attempt.
 The public diagnostic `probe` remains unchanged. Slow HID work must not stall the
 coordination heartbeat, and stale probe results must never authorize a write.
+
+During a split or pending transfer the coordinator uses a 40 ms loop delay. Idle
+coordination uses 100 ms. It schedules switches ahead of new background probes.
+The 500 ms ordinary keyboard settle, wake quarantine and final HID checks still apply.
 
 Cause and timing metadata contain bounded labels/durations, not keyboard contents
 or raw paths. They support later before/after measurements; no measured latency or

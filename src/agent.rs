@@ -3,7 +3,7 @@ use crate::{
     agent_config::{AgentConfig, random_id, read_key},
     agent_recovery::{Completion, MouseWorker},
     config::Config,
-    follow::{Action, Control, Core, Outcome, Snapshot},
+    follow::{Action, Control, Core, Outcome, Request, Snapshot},
     keyboard::{self, NativeSignal},
     peer::{self, PeerLink},
 };
@@ -97,6 +97,14 @@ struct Frame {
     control: Control,
     mouse_age_ms: Option<u64>,
 }
+fn valid_transfer_id(id: &str) -> bool {
+    id.len() <= 96
+        && id.rsplit_once(':').is_some_and(|(session, counter)| {
+            session.len() == 32
+                && session.bytes().all(|b| b.is_ascii_hexdigit())
+                && counter.parse::<u64>().is_ok_and(|n| n > 0)
+        })
+}
 impl Frame {
     fn validate(
         &mut self,
@@ -131,12 +139,7 @@ impl Frame {
             ensure!(
                 r.group == local.group
                     && (r.destination == local.host || r.destination == local.peer)
-                    && r.id.len() <= 96
-                    && r.id
-                        .rsplit_once(':')
-                        .is_some_and(|(session, counter)| session.len() == 32
-                            && session.bytes().all(|b| b.is_ascii_hexdigit())
-                            && counter.parse::<u64>().is_ok_and(|n| n > 0)),
+                    && valid_transfer_id(&r.id),
                 "invalid authenticated recovery transfer"
             );
         }
@@ -266,20 +269,101 @@ impl std::fmt::Display for Interrupted {
 }
 impl std::error::Error for Interrupted {}
 
+#[derive(Clone)]
+pub(crate) struct SessionLifetime {
+    deadline: Option<Instant>,
+    #[cfg(unix)]
+    owner: Option<Arc<std::fs::File>>,
+}
+
+impl SessionLifetime {
+    pub(crate) fn until(deadline: Instant) -> Self {
+        Self {
+            deadline: Some(deadline),
+            #[cfg(unix)]
+            owner: None,
+        }
+    }
+
+    #[cfg(unix)]
+    fn owned(pipe: std::fs::File) -> Result<Self> {
+        use std::os::unix::fs::FileTypeExt;
+        ensure!(
+            pipe.metadata()?.file_type().is_fifo(),
+            "saved pair session requires the owning app's stdin pipe"
+        );
+        Ok(Self {
+            deadline: None,
+            owner: Some(Arc::new(pipe)),
+        })
+    }
+
+    pub(crate) fn active(&self, now: Instant) -> bool {
+        if self.deadline.is_some_and(|deadline| now >= deadline) {
+            return false;
+        }
+        #[cfg(unix)]
+        if let Some(pipe) = &self.owner {
+            use std::os::fd::AsRawFd;
+            // The parent sends no data. EOF, data and errors all revoke ownership.
+            let mut fd = libc::pollfd {
+                fd: pipe.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            return unsafe { libc::poll(&mut fd, 1, 0) } == 0;
+        }
+        true
+    }
+
+    fn remaining(&self) -> Duration {
+        self.deadline.map_or(Duration::MAX, |d| {
+            d.saturating_duration_since(Instant::now())
+        })
+    }
+}
+
+pub(crate) trait SavedSession {
+    fn peer_address(&self) -> Result<std::net::SocketAddr>;
+    fn pending(&self) -> Result<Option<Request>>;
+    fn record(&self, request: &Request) -> Result<()>;
+    fn clear(&self, id: &str) -> Result<()>;
+}
+
 pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Result<()> {
+    let session = SessionLifetime::until(Instant::now() + Duration::from_secs(seconds));
+    run_session(c, binding, execute, session, read_key(&c.key)?, None)
+}
+
+#[cfg(unix)]
+pub fn run_saved_pair(execute: bool, path: &std::path::Path) -> Result<()> {
+    use std::os::fd::AsFd;
+    let pipe = std::io::stdin().as_fd().try_clone_to_owned()?.into();
+    let session = SessionLifetime::owned(pipe)?;
+    let profile = crate::pairing::ManagedSession::open(path)?;
+    let (c, binding, key) = profile.settings();
+    run_session(&c, &binding, execute, session, key, Some(Box::new(profile)))
+}
+
+fn run_session(
+    c: &AgentConfig,
+    binding: &Config,
+    execute: bool,
+    session: SessionLifetime,
+    key: [u8; 32],
+    saved: Option<Box<dyn SavedSession>>,
+) -> Result<()> {
     ensure!(
         cfg!(target_os = "macos"),
         "experimental follower currently supports macOS only"
     );
-    let key = read_key(&c.key)?;
     let started = Instant::now();
-    let duration = Duration::from_secs(seconds);
-    let deadline = started + duration;
+
     let local = usize::from(binding.local_host > c.peer_host);
     let mut hosts = [binding.local_host.clone(), c.peer_host.clone()];
     hosts.sort();
     // Process identity and policy history outlive every transport connection.
-    // A full explicit process restart is not crash-persistent recovery.
+    // Saved app sessions also restore a source-side hold before the first exchange.
     let hello = Hello {
         version: 3,
         session: random_id()?,
@@ -293,18 +377,36 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
         peer_channel: c.peer_channel,
         execute,
     };
+    let mut core = Core::new(
+        binding.group.clone(),
+        hosts.clone(),
+        local,
+        hello.session.clone(),
+    );
+    if let Some(saved) = &saved
+        && let Some(request) = saved.pending()?
+    {
+        ensure!(
+            request.group == hello.group
+                && request.destination == hello.peer
+                && valid_transfer_id(&request.id),
+            "invalid saved source transfer"
+        );
+        core.restore_source_transfer(request);
+    }
     // Covers the bounded connect + Noise handshake interval at native 100ms cadence.
     let (tx, rx) = mpsc::sync_channel(256);
     let stop = Arc::new(AtomicBool::new(false));
     let observe_binding = binding.keyboard.clone();
     let observer_stop = stop.clone();
+    let observation_session = session.clone();
     let observer = thread::spawn(move || {
         // Observation restarts are local; their unavailable interval never tears
         // down authentication/heartbeats or fabricates a keyboard reconnection.
-        while Instant::now() < deadline && !observer_stop.load(Ordering::Acquire) {
+        while observation_session.active(Instant::now()) && !observer_stop.load(Ordering::Acquire) {
             let _ = keyboard::observe_follow(
                 &observe_binding,
-                deadline.saturating_duration_since(Instant::now()),
+                observation_session.remaining(),
                 tx.clone(),
                 observer_stop.clone(),
             );
@@ -315,25 +417,21 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
         }
     });
     let mut runtime = Runtime {
-        core: Core::new(
-            binding.group.clone(),
-            hosts.clone(),
-            local,
-            hello.session.clone(),
-        ),
+        core,
+        saved,
         observed: Observed::default(),
         mouse: MouseWorker::new(
             binding.clone(),
             c.local_channel,
             c.peer_channel,
-            deadline,
+            session.clone(),
             stop.clone(),
         ),
         rx,
         local,
         hosts,
         started,
-        duration,
+        session: session.clone(),
         remote_session: None,
         access_state: None,
         observation_epoch: 0,
@@ -346,13 +444,21 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
         json!({"event":"agent_start","mode":"follow_on_connection","execute":execute,"host":binding.local_host,"protocol":3,"requires_fresh_baseline":true}),
     )?;
     let result = (|| -> Result<()> {
-        while started.elapsed() < duration {
+        let mut retry_delay = Duration::from_millis(200);
+        while session.active(Instant::now()) {
             runtime.refresh()?;
+            runtime.mouse.probe();
             let mut link = match peer::connect_pair(
                 &binding.local_host,
                 &c.peer_host,
                 c.listen,
-                c.peer,
+                if let Some(saved) = &runtime.saved
+                    && local == 0
+                {
+                    saved.peer_address()?
+                } else {
+                    c.peer
+                },
                 &key,
             ) {
                 Ok(link) => link,
@@ -360,7 +466,8 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
                     event(
                         json!({"event":"peer_unavailable","reason":"authenticated_link_unavailable"}),
                     )?;
-                    thread::sleep(Duration::from_secs(1));
+                    thread::sleep(retry_delay);
+                    retry_delay = (retry_delay * 2).min(Duration::from_secs(1));
                     continue;
                 }
             };
@@ -378,6 +485,7 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
                 )?;
             }
             hello.validate_peer(&remote)?;
+            retry_delay = Duration::from_millis(200);
             if runtime
                 .remote_session
                 .as_ref()
@@ -414,13 +522,14 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
 }
 struct Runtime {
     core: Core,
+    saved: Option<Box<dyn SavedSession>>,
     observed: Observed,
     mouse: MouseWorker,
     rx: Receiver<NativeSignal>,
     local: usize,
     hosts: [String; 2],
     started: Instant,
-    duration: Duration,
+    session: SessionLifetime,
     remote_session: Option<String>,
     access_state: Option<(bool, bool)>,
     observation_epoch: u64,
@@ -498,6 +607,11 @@ impl Runtime {
                     outcome,
                     elapsed,
                 } => {
+                    if !matches!(outcome, Outcome::Unknown | Outcome::Written)
+                        && let Some(saved) = &self.saved
+                    {
+                        saved.clear(&id)?;
+                    }
                     self.core.attempt(&id, outcome);
                     event(
                         json!({"event":"switch_attempt","request_id":id,"outcome":outcome,"prepare_and_write_ms":elapsed.as_millis(),"arrival_confirmed":false,"automatic_retry":false}),
@@ -514,9 +628,10 @@ impl Runtime {
     fn run_link(&mut self, hello: &Hello, remote: &Hello, link: &mut PeerLink) -> Result<()> {
         let mut seq = 0;
         let mut last_peer = 0;
+        let mut last_wait = None;
         let mut previous_tick = Instant::now();
         let mut previous_wall = SystemTime::now();
-        while self.started.elapsed() < self.duration {
+        while self.session.active(Instant::now()) {
             if !previous_wall
                 .elapsed()
                 .is_ok_and(|wall| runtime_time_safe(previous_tick.elapsed(), wall))
@@ -527,7 +642,6 @@ impl Runtime {
             previous_tick = Instant::now();
             previous_wall = SystemTime::now();
             self.refresh()?;
-            self.mouse.probe();
             seq += 1;
             let frame = Frame {
                 session: hello.session.clone(),
@@ -580,6 +694,7 @@ impl Runtime {
                     json!({"event":"follow_requested","group":hello.group,"destination":hello.host,"request_id":self.core.control().request.as_ref().map(|r| &r.id),"presence_confirmation_age_ms":self.observed.snapshot.presence_age_ms,"peer_exchange_ms":roundtrip.as_millis()}),
                 )?;
             }
+            let reset = actions.iter().any(|a| matches!(a, Action::Reset));
             for action in actions {
                 match action {
                     Action::Baseline(owner) => event(
@@ -587,8 +702,16 @@ impl Runtime {
                     )?,
                     Action::Switch(request) => {
                         // Core has consumed this transfer before it enters the actor.
+                        if hello.execute
+                            && let Some(saved) = &self.saved
+                        {
+                            saved.record(&request)?;
+                        }
                         if !self.mouse.switch(request.id.clone(), hello.execute) {
                             // No command entered the actor, so no physical write exists.
+                            if let Some(saved) = &self.saved {
+                                saved.clear(&request.id)?;
+                            }
                             self.core.attempt(&request.id, Outcome::CanceledBeforeWrite);
                             self.mouse.invalidate();
                         } else {
@@ -598,6 +721,11 @@ impl Runtime {
                         }
                     }
                     Action::Arrived { id, destination } => {
+                        if destination != self.local
+                            && let Some(saved) = &self.saved
+                        {
+                            saved.clear(&id)?;
+                        }
                         event(
                             json!({"event":"mouse_arrival_confirmed","request_id":id,"destination":self.hosts[destination],"locally_verified":destination==self.local,"request_to_arrival_ms":self.requested_at.map(milliseconds),"attempt_observed_to_arrival_ms":self.attempt_seen_at.map(milliseconds)}),
                         )?;
@@ -624,7 +752,45 @@ impl Runtime {
                     }
                 }
             }
-            thread::sleep(Duration::from_millis(100));
+            // Queue a transfer before unrelated readiness work on the same HID actor.
+            self.mouse.probe();
+            let wait = if self.core.recovering()
+                && (self.recovery_announced || self.core.owner().is_none())
+            {
+                Some("mouse_arrival")
+            } else if self.core.owner().is_some() {
+                None
+            } else if self.observed.snapshot.count.is_none() {
+                Some(if self.access_state.is_some_and(|access| !access.0) {
+                    "local_access"
+                } else {
+                    "local_observer"
+                })
+            } else if samples[1 - self.local].count.is_none() {
+                Some("peer_observer")
+            } else if samples.iter().any(|s| s.count.is_some_and(|n| n > 1))
+                || samples.iter().all(|s| s.count == Some(1))
+            {
+                Some("keyboard_ambiguous")
+            } else if samples.iter().all(|s| !s.mouse) {
+                Some("mouse_unverified")
+            } else if samples.iter().all(|s| s.mouse) {
+                Some("mouse_ambiguous")
+            } else {
+                None
+            };
+            if wait != last_wait || (reset && wait.is_some()) {
+                if let Some(reason) = wait {
+                    event(json!({"event":"evidence_wait","reason":reason}))?;
+                }
+                last_wait = wait;
+            }
+            let split = samples.iter().any(|s| s.count == Some(1) && !s.mouse);
+            thread::sleep(Duration::from_millis(if split || self.core.recovering() {
+                40
+            } else {
+                100
+            }));
         }
         Ok(())
     }
@@ -634,6 +800,19 @@ impl Runtime {
 mod presence_tests {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn owning_app_pipe_outlives_twelve_hours_and_eof_revokes_the_lease() {
+        use std::os::fd::FromRawFd;
+        let mut fds = [0; 2];
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let read = unsafe { std::fs::File::from_raw_fd(fds[0]) };
+        let write = unsafe { std::fs::File::from_raw_fd(fds[1]) };
+        let lifetime = SessionLifetime::owned(read).unwrap();
+        assert!(lifetime.active(Instant::now() + Duration::from_secs(13 * 3600)));
+        drop(write);
+        assert!(!lifetime.active(Instant::now()));
+    }
     #[test]
     fn initial_connection_heartbeat_discontinuity_and_reconnect_tokens() {
         let (tx, rx) = mpsc::channel();

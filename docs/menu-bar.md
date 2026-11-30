@@ -35,7 +35,7 @@ On macOS 13 or later with Swift 5.9+ and the existing Rust toolchain:
 open /Applications/SloppyMouse.app
 ```
 
-The local build is ad-hoc signed, not notarized or a distribution installer. It bundles the Rust executable; no PATH lookup, external runtime, account or login item is used. It never contains your bindings or pairing key. `build-macos-app.sh` compiles the **current local checkout** in release mode, stages and verifies the bundle, gracefully closes the installed app, waits for its helper to stop, and installs `/Applications/SloppyMouse.app`. It does not fetch Git changes, launch the app, run tests, or enable following. Repeat it after changing source; no manual removal of `.local/SloppyMouse.app` is needed. The previous installed bundle is retained in the printed `/Applications/.sloppymouse-install.*/Previous.app` location. Application Support data and preferences are untouched. If the app/helper does not exit, installation stops without force-killing it. No sudo or DMG is used; an unwritable Applications folder fails safely. Ad-hoc signing can still require renewed privacy permissions.
+The local build is ad-hoc signed, not notarized or a distribution installer. It bundles the Rust executable; the installation uses no PATH lookup, external runtime or account and registers no login item. It never contains your bindings or pairing key. `build-macos-app.sh` compiles the **current local checkout** in release mode, stages and verifies the bundle, gracefully closes the installed app, waits for its helper to stop, and installs `/Applications/SloppyMouse.app`. It does not fetch Git changes, launch the app, run tests, or enable following. Repeat it after changing source; no manual removal of `.local/SloppyMouse.app` is needed. The previous installed bundle is retained in the printed `/Applications/.sloppymouse-install.*/Previous.app` location. Application Support data and preferences are untouched. If the app/helper does not exit, installation stops without force-killing it. No sudo or DMG is used; an unwritable Applications folder fails safely. Ad-hoc signing can still require renewed privacy permissions.
 
 For development without replacing the installed app:
 
@@ -50,17 +50,20 @@ Interrupted builds can leave a `.local/macos-install.lock` or `.local/macos-dev.
 
 ## Use
 
-1. Open the mouse icon in the menu bar. Launch never starts following automatically.
-2. Choose **Connect** on both Macs. A saved pair is loaded and its current local-network address resolved automatically. Without a configuration, Connect opens the device/pairing assistant. **Create Code & Connect** and **Pair & Connect** explicitly authorize connecting after successful pairing.
+1. Open the mouse icon in the menu bar. The default launch state is paused.
+2. Choose **Connect** on both Macs. A saved pair tries its last address immediately. If the peer is offline or its address changes, the app keeps looking for its saved Bonjour service. Without a configuration, Connect opens the device/pairing assistant. **Create Code & Connect** and **Pair & Connect** explicitly authorize connecting after successful pairing.
 3. Connect activates mouse following without a second confirmation. Stop terminal agents manually first and keep a trackpad and the physical mouse switch available. The bundled agent still enforces the existing permission, identity and authenticated-peer guards.
 4. Connected means authenticated, **not** ready. The baseline identifies the mouse owner. A stable keyboard connection selects the destination without typing. Follow the [two-Mac procedure](follow-connection.md).
 5. **Pause** cancels a pending connection or terminates only this app's agent. Late preparation results cannot start a paused session. The app waits for child exit before allowing another connection. **Quit sloppyMouse** also cancels pending work and waits for its owned children.
 
 **Connection Options** contains **Change Mac…**, **Select Saved Pair**, **Forget Pair…** and **Set Up Devices…**. Selecting a saved pair or opening settings never starts following. Legacy manually selected configurations remain supported by Connect.
 
-Pairing credentials survive app closure, reboot and app updates because they live in Application Support. After reboot, open both apps and choose Connect on each; no pairing code is needed again. There is no login item, persisted connection intent or automatic reconnect after failure. A failed connection retains the saved pair and requires another explicit Connect.
+### Reconnect after restarting the Macs
 
-A transfer attempt is not arrival: the menu only reports verified arrival for a `mouse_arrival_confirmed` event with `locally_verified: true`. Unknown events cannot establish readiness. The app never stores raw events, key values, or raw error logs.
+On **each Mac**, choose **Connection Options → Reconnect at Login** once for the selected pair. If macOS asks for approval, allow sloppyMouse under **System Settings → General → Login Items**. The app opens after user login and reconnects to that pair, even when the Macs start at different times. This option also restores the connection when you reopen the app yourself. **Pause** persists across launches until you choose **Connect**. Turning off **Reconnect at Login** removes the login item.
+
+Both Macs must be awake and logged in for a transfer. The saved credential authenticates the peer after every reconnect. Bonjour supplies an address after a network change. Neither a fixed IP nor the Mac’s network hardware address is required.
+
 
 ## Recovery and limitations
 
@@ -71,11 +74,12 @@ A transfer attempt is not arrival: the menu only reports verified arrival for a 
 
 - For saved-pair discovery, expiry, forgetting and incomplete pairing, see [pairing recovery](pairing.md#if-pairing-does-not-finish). Local-network permission and Input Monitoring are separate; pairing itself does not read the keyboard or move the mouse.
 
-- Sessions last at most 12 hours. Transient peer loss reconnects inside the same owned session. Process exit or invalid output never automatically relaunches the helper. Only an unresolved physical transfer may require manual device recovery.
+- A saved-pair session stays alive while the app owns its helper. Manual configurations retain their 12-hour menu-bar limit. A broken transport reconnects within the existing process.
+- The status identifies which Mac lacks keyboard observation or whether neither Mac can verify the mouse. Wake the mouse and check its physical channel if prompted. An uncertain transfer is retained across restarts of updated saved-pair apps. Use the physical mouse switch to complete arrival on the intended destination if needed.
 - Disabling during a transfer cannot undo a command already sent. Use the physical switch if the result is uncertain. Disabling here does not remotely stop the other Mac.
 - Check **System Settings → Privacy & Security → Input Monitoring** if startup fails. A bundled process may have different permission attribution from the Terminal build. Grant access only through macOS's normal UI and restart manually; never bypass policy. Both-Mac permission and hardware acceptance must be tested separately.
 - Do not run a terminal agent alongside the app. Duplicate ordinary app launches are rejected, but the existing CLI has no cross-process lock. The app does not kill or take ownership of unrelated processes.
-- A forced app crash or Force Quit can leave the child running. Normal Quit waits for exit; after an abnormal exit inspect Activity Monitor and stop the leftover `sloppymouse` process before enabling again. This is not an unattended service.
+- Closing the saved-pair app revokes its helper’s pipe lease, including after an app crash. Normal Quit waits for the helper to exit. For legacy manual configurations, inspect Activity Monitor after a forced quit.
 - Awake source-only release and automatic reconnection are implemented but need supervised lock/sleep acceptance. Sleep, permission loss and user switching remain non-authorizing until fresh permitted evidence is available.
 
 ## Developer checks

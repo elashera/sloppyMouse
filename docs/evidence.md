@@ -1,13 +1,13 @@
 # Hardware and implementation evidence ledger
 
-## Current status — 2026-11-04
+## Current status — 2026-11-30
 
 | Area | Evidence boundary |
 |---|---|
 | Protocol 2 connection-following, no typing | User-reported working after correcting permissions. Not independently traced; direction coverage and timing were not specified. |
 | Earlier typing-based mode | One supervised two-Mac trial passed in both directions on 2026-10-23. This is historical protocol 1 evidence, not protocol 2 acceptance. |
 | Karabiner / presence-only follower | IOKit arrival/termination notifications and fresh physical-service snapshots replace keyboard opening/input callbacks. Compiler/static verification recorded below; no Karabiner, registry lifecycle or two-Mac hardware trial executed. |
-| Protocol 3 recovery | Implemented with Rust/Swift compilation and independent static review; lock/unlock, asleep source, network interruptions, fast reversals and timings remain physically unverified. Both Macs must update. |
+| Protocol 3 recovery | Both menus stuck waiting for fresh evidence was user-reported. Hardware-free tests reproduced lost requests during observer recovery and verify same-ID resumption, source write holds across restart, changed peer addresses and persistent Pause. The user’s exact physical failure, login-item execution, sleep/wake and end-to-end latency remain unverified. |
 | Robustness | Sleep/wake, network loss, fast reversals and the complete connection-following acceptance matrix remain pending. |
 | Other platforms/transports | No Windows runtime or receiver/Bolt acceptance. |
 | Persistent native code pairing | Native production build and local installation passed; the user supplied a screenshot of the pairing window after its constraint-order fix. Automated execution and two-Mac acceptance pending. Existing user-reported following success does not validate this new flow. |

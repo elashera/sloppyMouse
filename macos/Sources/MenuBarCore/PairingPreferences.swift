@@ -9,6 +9,24 @@ public final class PairingPreferences {
     public var usesPair: Bool { defaults.bool(forKey: "pairedProfileSelected") && profile != nil }
     public var config: URL? { defaults.string(forKey: "agentConfig").map { URL(fileURLWithPath: $0) } }
 
+    public var loginPairSelected: Bool {
+        usesPair && defaults.string(forKey: "loginPair") == profile?.path
+    }
+    public var resumeAtLogin: Bool {
+        loginPairSelected && !defaults.bool(forKey: "loginPairPaused")
+    }
+    public func setLoginPair(_ enabled: Bool) {
+        if enabled, usesPair, let profile {
+            defaults.set(profile.path, forKey: "loginPair")
+        } else {
+            defaults.removeObject(forKey: "loginPair")
+        }
+        defaults.removeObject(forKey: "loginPairPaused")
+    }
+    public func setLoginPaused(_ paused: Bool) {
+        if loginPairSelected { defaults.set(paused, forKey: "loginPairPaused") }
+    }
+
     public var localSetup: SetupSelection? {
         let cached = cachedSetup
         if let cached, cached.isValid { return cached }
@@ -69,6 +87,7 @@ public final class PairingPreferences {
     public func remember(_ profile: PairingProfile) {
         // Selection flags may be stale after relaunch. Classify paths, not the flag.
         let previousProfile = self.profile
+        if previousProfile != profile.profile { setLoginPair(false) }
         if let fallback = manualConfig,
            inside(fallback, profile: previousProfile) || inside(fallback, profile: profile.profile) {
             defaults.removeObject(forKey: "manualAgentConfig")
@@ -96,6 +115,7 @@ public final class PairingPreferences {
             return
         }
         defaults.set(selected.path, forKey: "agentConfig")
+        setLoginPair(false)
         defaults.set(selected.path, forKey: "manualAgentConfig")
         defaults.set(false, forKey: "pairedProfileSelected")
     }
@@ -103,6 +123,7 @@ public final class PairingPreferences {
     public func selectSaved(_ profile: PairingProfile) { remember(profile) }
 
     public func forget() {
+        setLoginPair(false)
         let removedProfile = profile
         let selectedInside = config.map { inside($0, profile: removedProfile) } ?? false
         var fallback = manualConfig

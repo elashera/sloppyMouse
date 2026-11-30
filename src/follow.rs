@@ -114,15 +114,14 @@ impl Core {
     pub fn interrupt(&mut self) {
         self.owner = None;
         self.epochs = None;
+        self.output.request = None;
         if let Some(pending) = &self.pending {
             if pending.protected {
-                self.output.request = None;
                 self.output.recovery = Some(pending.request.clone());
             }
             // An unacknowledged destination keeps the SAME request. The source
             // either accepts it once, or returns its retained transfer evidence.
         } else {
-            self.output.request = None;
             self.output.recovery = None;
         }
     }
@@ -134,6 +133,16 @@ impl Core {
         }
         self.interrupt();
         self.consumed_connections[1 - self.local] = None;
+    }
+    pub(crate) fn restore_source_transfer(&mut self, request: Request) {
+        self.output.recovery = Some(request.clone());
+        self.pending = Some(Pending {
+            request,
+            target: 1 - self.local,
+            since: 0,
+            protected: true,
+            in_flight: false,
+        });
     }
     pub fn recovering(&self) -> bool {
         self.pending.as_ref().is_some_and(|p| p.protected)
@@ -247,16 +256,34 @@ impl Core {
             {
                 return vec![];
             }
+            // A restarted destination may have advertised a new request before
+            // receiving the source's retained record. Only the source can have
+            // queued the physical write. Adopt its hold and withdraw ours.
+            if self.pending.as_ref().is_some_and(|p| {
+                !p.protected
+                    && p.target == self.local
+                    && r.destination == self.hosts[self.local]
+                    && p.request.id != r.id
+            }) {
+                self.pending = None;
+                self.output = Control::default();
+            }
             if let Some(p) = &mut self.pending {
                 if p.request.id != r.id
                     || p.request.destination != r.destination
-                    || p.request.epoch != r.epoch
                     || p.request.arrival != r.arrival
                 {
                     self.interrupt();
                     return vec![];
                 }
+                // Only the source can have written. Its recorded epoch wins over
+                // a renewed advertisement of that exact ID and arrival, including
+                // when both peers already hold the transfer after a process restart.
+                if p.target == self.local {
+                    p.request.epoch = r.epoch;
+                }
                 p.protected = true;
+                self.output.request = None;
                 self.output.recovery = Some(p.request.clone());
             } else if self.output.arrival.as_deref() != Some(&r.id) {
                 let target = usize::from(r.destination == self.hosts[1]);
@@ -319,19 +346,45 @@ impl Core {
         {
             return self.finish(p, s);
         }
-        if healthy
-            && self.epochs.is_none()
-            && self.pending.as_ref().is_some_and(|p| {
-                !p.protected
-                    && s[p.target].count == Some(1)
-                    && s[1 - p.target].count == Some(0)
-                    && p.request.epoch == s[p.target].epoch
-                    && p.request.arrival == s[p.target].arrival
-                    && Self::fresh(&s[p.target])
-            })
+        // Transport can return before either observer has a baseline. Suspend the
+        // destination's advertisement, but keep its original ID and arrival so
+        // the same source can deduplicate it if it already entered the actor.
+        if let Some(p) = &mut self.pending
+            && p.target == self.local
+            && !p.protected
+            && p.request.arrival == s[self.local].arrival
+            && s[self.local].count != Some(0)
         {
-            self.epochs = Some(epochs);
-            self.owner = Some(1 - self.local);
+            if healthy
+                && s[self.local].count == Some(1)
+                && s[1 - self.local].count == Some(0)
+                && s[1 - self.local].mouse
+                && Self::fresh(&s[self.local])
+            {
+                if self.output.request.is_none() || p.request.epoch != s[self.local].epoch {
+                    p.since = now;
+                    p.request.epoch = s[self.local].epoch;
+                }
+                // Revalidate the same unacknowledged ID each round. A continuously
+                // unanswered advertisement expires and must collect fresh evidence.
+                if now.saturating_sub(p.since) > TRANSITION_TTL_MS {
+                    self.output.request = None;
+                    self.owner = None;
+                    return vec![Action::Reset];
+                }
+                self.output.request = Some(p.request.clone());
+                self.epochs = Some(epochs);
+                self.owner = Some(1 - self.local);
+            } else {
+                let advertised = self.output.request.take().is_some();
+                self.owner = None;
+                self.epochs = None;
+                return if advertised {
+                    vec![Action::Reset]
+                } else {
+                    vec![]
+                };
+            }
         }
         if !healthy || self.epochs != Some(epochs) {
             let was_active = self.owner.is_some()

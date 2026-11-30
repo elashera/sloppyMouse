@@ -15,6 +15,8 @@ use std::{
     },
 };
 
+const STAGED_TRANSFER: &str = ".pending-transfer.tmp";
+const PENDING_TRANSFER: &str = "pending-transfer.json";
 const FILES: [&str; 4] = ["pair.key", "binding.json", "agent.json", "pair.json"];
 const DIRECTORY_FLAGS: libc::c_int =
     libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
@@ -25,11 +27,6 @@ struct Directory {
 impl Directory {
     fn metadata(&self) -> Result<FileMetadata> {
         Ok(self.file.metadata()?)
-    }
-    fn duplicate(&self) -> Result<Self> {
-        Ok(Self {
-            file: self.file.try_clone()?,
-        })
     }
     fn has_child(&self, name: &str) -> Result<bool> {
         let name = child_name(OsStr::new(name))?;
@@ -181,14 +178,21 @@ impl Directory {
         ensure!(result == 0, "exclusive managed publication failed");
         Ok(())
     }
-    fn replace_file(&self, source: &str, target: &str) -> Result<()> {
+    fn replace_file(&self, source: &str, destination: &Directory, target: &str) -> Result<()> {
         let source = child_name(OsStr::new(source))?;
         let target = child_name(OsStr::new(target))?;
         let fd = self.file.as_raw_fd();
-        // Both parents are the same pinned profile descriptor. A replaced target
+        // Both parent descriptors are pinned. A replaced target
         // symlink is replaced as a leaf, never traversed to its destination.
         ensure!(
-            unsafe { libc::renameat(fd, source.as_ptr(), fd, target.as_ptr()) } == 0,
+            unsafe {
+                libc::renameat(
+                    fd,
+                    source.as_ptr(),
+                    destination.file.as_raw_fd(),
+                    target.as_ptr(),
+                )
+            } == 0,
             "replace managed runtime configuration failed"
         );
         Ok(())
@@ -219,6 +223,9 @@ impl Directory {
             }
             let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
             if name == b"." || name == b".." {
+                continue;
+            }
+            if name == PENDING_TRANSFER.as_bytes() || name == STAGED_TRANSFER.as_bytes() {
                 continue;
             }
             count += 1;
@@ -328,9 +335,86 @@ pub(super) struct Profile {
     root: Arc<Directory>,
     directory: Directory,
     record: Record,
+    binding: Config,
+    key: [u8; 32],
     config: agent_config::AgentConfig,
 }
+// One active saved session per directory. Preparation may atomically refresh
+// agent.json while this descriptor and the original trust settings stay pinned.
+pub(crate) struct ManagedSession(Profile);
+impl ManagedSession {
+    pub(crate) fn settings(&self) -> (agent_config::AgentConfig, Config, [u8; 32]) {
+        (self.0.config.clone(), self.0.binding.clone(), self.0.key)
+    }
+    pub(crate) fn open(config: &Path) -> Result<Self> {
+        let path = config.parent().context("missing profile")?;
+        ensure!(
+            config == path.join("agent.json"),
+            "expected a managed saved pair"
+        );
+        let store = Store::new(path.parent().context("missing pair store")?)?;
+        let profile = store.load(path)?;
+        profile.lock_session()?;
+        profile.bound()?;
+        // No write could have been queued from an unpublished transfer.
+        if profile.directory.has_child(STAGED_TRANSFER)? {
+            profile.directory.unlink_file(STAGED_TRANSFER)?;
+        }
+        Ok(Self(profile))
+    }
+}
+impl crate::agent::SavedSession for ManagedSession {
+    fn peer_address(&self) -> Result<SocketAddr> {
+        let bytes = self.0.directory.read_private("agent.json", 65536)?;
+        self.0
+            .config
+            .refreshed_peer(serde_json::from_slice(&bytes)?)
+    }
+
+    fn pending(&self) -> Result<Option<crate::follow::Request>> {
+        if !self.0.directory.has_child(PENDING_TRANSFER)? {
+            return Ok(None);
+        }
+        let bytes = self.0.directory.read_private(PENDING_TRANSFER, 4096)?;
+        Ok(Some(serde_json::from_slice(&bytes)?))
+    }
+
+    fn record(&self, request: &crate::follow::Request) -> Result<()> {
+        self.0
+            .directory
+            .create_private(STAGED_TRANSFER, &serde_json::to_vec(request)?)?;
+        self.0
+            .directory
+            .rename_new(STAGED_TRANSFER, PENDING_TRANSFER)?;
+        self.0.directory.sync()
+    }
+
+    fn clear(&self, id: &str) -> Result<()> {
+        if let Some(pending) = self.pending()? {
+            ensure!(
+                pending.id == id,
+                "different transfer is awaiting verification"
+            );
+            self.0.directory.unlink_file(PENDING_TRANSFER)?;
+            self.0.directory.sync()?;
+        }
+        Ok(())
+    }
+}
+
 impl Profile {
+    fn lock_session(&self) -> Result<()> {
+        ensure!(
+            unsafe {
+                libc::flock(
+                    self.directory.file.as_raw_fd(),
+                    libc::LOCK_EX | libc::LOCK_NB,
+                )
+            } == 0,
+            "another saved pair session is active"
+        );
+        Ok(())
+    }
     pub(super) fn event(&self, state: &str) -> serde_json::Value {
         json!({"state":state,"profile":self.path,"config":self.path.join("agent.json"),
             "local_service":self.record.local.service,"peer_service":self.record.peer.service,
@@ -459,6 +543,10 @@ impl Store {
             root,
             directory,
             record,
+            binding,
+            key: key
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("invalid managed key length"))?,
             config,
         })
     }
@@ -525,16 +613,23 @@ impl Store {
         );
         self.root_bound(&loaded.root)?;
         loaded.bound()?;
+        if loaded.config.peer == SocketAddr::V4(endpoint) {
+            return Ok(());
+        }
         loaded.config.peer = SocketAddr::V4(endpoint);
         let temp = format!(".agent-{}.tmp", agent_config::random_id()?);
-        let cleanup = loaded.directory.duplicate()?;
+        // A power loss may leave the private staging file in the store root.
+        // It cannot make the committed profile look incomplete on the next login.
+        let cleanup = Arc::clone(&loaded.root);
         let result = (|| {
             loaded
-                .directory
+                .root
                 .create_private(&temp, &serde_json::to_vec_pretty(&loaded.config)?)?;
             loaded.directory.read_private("agent.json", 65536)?;
             before_replace();
-            loaded.directory.replace_file(&temp, "agent.json")?;
+            loaded
+                .root
+                .replace_file(&temp, &loaded.directory, "agent.json")?;
             loaded.directory.sync()?;
             // If a public name was replaced, report failure rather than activate that path.
             // The replacement above still operated only on the original validated directory.
@@ -555,6 +650,7 @@ impl Store {
         self.forget_pinned(self.load(profile)?)
     }
     fn forget_pinned(&self, loaded: Profile) -> Result<()> {
+        loaded.lock_session()?;
         let tombstone = format!(".forgotten-{}", agent_config::random_id()?);
         loaded.root.rename_new(&loaded.name, &tombstone)?;
         // Rename does not follow a substituted source symlink. Authenticate the actual
@@ -563,6 +659,11 @@ impl Store {
         loaded
             .root
             .same_child(OsStr::new(&tombstone), &loaded.directory)?;
+        for optional in [STAGED_TRANSFER, PENDING_TRANSFER] {
+            if loaded.directory.has_child(optional)? {
+                loaded.directory.unlink_file(optional)?;
+            }
+        }
         for name in FILES {
             loaded.directory.unlink_file(name)?;
         }
@@ -772,6 +873,48 @@ mod tests {
             .publish()
             .unwrap()
     }
+    #[test]
+    fn saved_session_redials_changed_address_and_retains_exact_transfer_across_restart() {
+        use crate::agent::SavedSession;
+        let temp = Temp::new();
+        let store = Store::new(&temp.0.join("pairs")).unwrap();
+        let profile = published(&store);
+        let config = profile.join("agent.json");
+        let session = ManagedSession::open(&config).unwrap();
+        let initial = session.peer_address().unwrap();
+        let address = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 42), initial.port());
+        assert!(ManagedSession::open(&config).is_err());
+        assert!(store.forget(&profile).is_err());
+        let request = crate::follow::Request {
+            id: format!("{}:1", "a".repeat(32)),
+            group: "desk".into(),
+            destination: "second".into(),
+            epoch: 1,
+            arrival: 1,
+            activity: 0,
+        };
+        session.record(&request).unwrap();
+        assert!(session.record(&request).is_err());
+        store.prepare(&profile, address).unwrap();
+        assert_eq!(session.peer_address().unwrap(), SocketAddr::V4(address));
+        let mut changed = session.0.config.clone();
+        changed.peer_host = "another-mac".into();
+        assert!(session.0.config.refreshed_peer(changed).is_err());
+        drop(session);
+        // Simulate an interrupted preparation in the store and an incomplete
+        // journal stage. Neither is a committed address or write authorization.
+        fs::write(store.root.join(".agent-abandoned.tmp"), b"{").unwrap();
+        fs::write(profile.join(STAGED_TRANSFER), b"{").unwrap();
+        let resumed = ManagedSession::open(&config).unwrap();
+        assert!(!profile.join(STAGED_TRANSFER).exists());
+        assert_eq!(resumed.pending().unwrap().unwrap().id, request.id);
+        assert!(resumed.clear("unrelated").is_err());
+        resumed.clear(&request.id).unwrap();
+        assert!(resumed.pending().unwrap().is_none());
+        drop(resumed);
+        store.forget(&profile).unwrap();
+    }
+
     fn outside(temp: &Temp) -> PathBuf {
         let outside = temp.0.join("outside");
         fs::DirBuilder::new().mode(0o700).create(&outside).unwrap();

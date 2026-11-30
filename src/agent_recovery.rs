@@ -1,6 +1,6 @@
 //! Bounded HID actor. The coordination thread never waits for device queries.
 use crate::{
-    agent::MouseControl,
+    agent::{MouseControl, SessionLifetime},
     config::Config,
     follow::{Outcome, PRESENCE_TTL_MS, Snapshot},
     inventory, keyboard, logitech,
@@ -37,9 +37,15 @@ struct Safety {
     expires: Option<Instant>,
 }
 impl Safety {
-    fn permits(&self, permit: &Permit, now: Instant, deadline: Instant, stopped: bool) -> bool {
+    fn permits(
+        &self,
+        permit: &Permit,
+        now: Instant,
+        session: &SessionLifetime,
+        stopped: bool,
+    ) -> bool {
         !stopped
-            && now < deadline
+            && session.active(now)
             && now < permit.expires
             && self.expires.is_some_and(|expires| now < expires)
             && self.source_absent
@@ -186,7 +192,7 @@ impl MouseWorker {
         binding: Config,
         local: u8,
         target: u8,
-        deadline: Instant,
+        session: SessionLifetime,
         stop: Arc<AtomicBool>,
     ) -> Self {
         let (commands, rx) = mpsc::sync_channel(2);
@@ -202,7 +208,7 @@ impl MouseWorker {
                 connection: None,
             };
             let mut generation = 0;
-            while !stopped.load(Ordering::Acquire) && Instant::now() < deadline {
+            while !stopped.load(Ordering::Acquire) && session.active(Instant::now()) {
                 let command = match rx.recv_timeout(Duration::from_millis(100)) {
                     Ok(command) => command,
                     Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -245,7 +251,7 @@ impl MouseWorker {
                                     .permits(
                                         &permit,
                                         Instant::now(),
-                                        deadline,
+                                        &session,
                                         stopped.load(Ordering::Acquire),
                                     ),
                             )?;
@@ -271,7 +277,7 @@ impl MouseWorker {
                                     .permits(
                                         &permit,
                                         Instant::now(),
-                                        deadline,
+                                        &session,
                                         stopped.load(Ordering::Acquire),
                                     ),
                             )?;
@@ -348,7 +354,12 @@ impl MouseWorker {
         completed
     }
     pub(crate) fn probe(&mut self) {
-        if self.outstanding == 0
+        // Leave idle time between successful HID queries for an arriving
+        // switch. Invalidations and failed probes remain eligible immediately.
+        if self
+            .ready_since
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(350))
+            && self.outstanding == 0
             && self
                 .commands
                 .as_ref()
@@ -441,34 +452,39 @@ mod tests {
             expires: Some(permit.expires),
         };
         let deadline = now + Duration::from_secs(2);
-        assert!(safety.permits(&permit, now, deadline, false));
+        assert!(safety.permits(&permit, now, &SessionLifetime::until(deadline), false));
         assert!(
-            !safety.permits(&permit, now, deadline, true),
+            !safety.permits(&permit, now, &SessionLifetime::until(deadline), true),
             "Pause cancels queued work"
         );
         assert!(
-            !safety.permits(&permit, deadline, deadline, false),
+            !safety.permits(&permit, deadline, &SessionLifetime::until(deadline), false),
             "runtime deadline never renews"
         );
         assert!(
-            !safety.permits(&permit, permit.expires, deadline, false),
+            !safety.permits(
+                &permit,
+                permit.expires,
+                &SessionLifetime::until(deadline),
+                false
+            ),
             "slow preparation cannot renew its original lease"
         );
         safety.generation += 1;
         assert!(
-            !safety.permits(&permit, now, deadline, false),
+            !safety.permits(&permit, now, &SessionLifetime::until(deadline), false),
             "reconnect invalidates in-flight preparation"
         );
         safety.generation -= 1;
         safety.destination_arrival += 1;
         assert!(
-            !safety.permits(&permit, now, deadline, false),
+            !safety.permits(&permit, now, &SessionLifetime::until(deadline), false),
             "a new destination connection is not the old transfer"
         );
         safety.destination_arrival -= 1;
         safety.source_absent = false;
         assert!(
-            !safety.permits(&permit, now, deadline, false),
+            !safety.permits(&permit, now, &SessionLifetime::until(deadline), false),
             "unknown/source-present is never absence"
         );
     }
@@ -584,7 +600,12 @@ mod tests {
             panic!("expected queued transfer")
         };
         let outcome = execute_recoverable(&mut mouse, execute, &mut || {
-            ensure_current(safety.permits(&permit, permit.created, deadline, false))
+            ensure_current(safety.permits(
+                &permit,
+                permit.created,
+                &SessionLifetime::until(deadline),
+                false,
+            ))
         });
         assert_eq!(outcome, Outcome::CanceledBeforeWrite);
         assert_eq!(mouse.writes, 0);
@@ -602,7 +623,12 @@ mod tests {
         );
         let (permit, safety, deadline) = permit_and_safety(&samples);
         let outcome = execute_recoverable(&mut mouse, true, &mut || {
-            ensure_current(safety.permits(&permit, permit.created, deadline, false))
+            ensure_current(safety.permits(
+                &permit,
+                permit.created,
+                &SessionLifetime::until(deadline),
+                false,
+            ))
         });
         assert_eq!(outcome, Outcome::Written);
         assert_eq!(mouse.writes, 1);
@@ -627,7 +653,12 @@ mod tests {
             ..FakeMouse::default()
         };
         let outcome = execute_recoverable(&mut mouse, true, &mut || {
-            ensure_current(safety.permits(&permit, permit.created, deadline, false))
+            ensure_current(safety.permits(
+                &permit,
+                permit.created,
+                &SessionLifetime::until(deadline),
+                false,
+            ))
         });
         assert_eq!(outcome, Outcome::Unknown);
         assert_eq!(mouse.writes, 1);
