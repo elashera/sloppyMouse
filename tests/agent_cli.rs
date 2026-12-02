@@ -18,6 +18,25 @@ fn agent_help_explains_mode_and_default_no_switch() {
     );
 }
 #[test]
+fn retry_interval_rejected_before_config_access() {
+    let path = std::env::temp_dir().join(format!("sm-retry-{}", std::process::id()));
+    std::fs::write(&path, b"sentinel").unwrap();
+    for args in [
+        vec!["--retry-minutes", "30"],
+        vec!["--saved-pair-session", "--retry-minutes", "0"],
+        vec!["--saved-pair-session", "--retry-minutes", "61"],
+    ] {
+        let mut command = vec!["agent", "--config", path.to_str().unwrap()];
+        command.extend(args);
+        let output = cli(&command);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--retry-minutes"));
+        assert!(output.stdout.is_empty());
+        assert_eq!(std::fs::read(&path).unwrap(), b"sentinel");
+    }
+    std::fs::remove_file(path).unwrap();
+}
+#[test]
 fn pair_key_command_never_prints_secret_or_overwrites() {
     let p = std::env::temp_dir().join(format!("sm-cli-key-{}", std::process::id()));
     let path = p.to_str().unwrap();

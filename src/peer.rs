@@ -57,6 +57,33 @@ pub fn connect_pair(
     establish(stream, initiator, key, &prologue(local_id, peer_id))
 }
 
+/// Keep the saved responder reachable while the initiator spaces out its searches.
+pub(crate) fn listen_saved(
+    local_id: &str,
+    peer_id: &str,
+    listen: SocketAddr,
+    key: &[u8; 32],
+    mut active: impl FnMut() -> Result<bool>,
+) -> Result<PeerLink> {
+    ensure!(
+        local_id > peer_id && !peer_id.is_empty(),
+        "invalid responder IDs"
+    );
+    let listener = TcpListener::bind(listen)?;
+    listener.set_nonblocking(true)?;
+    while active()? {
+        match listener.accept() {
+            Ok((stream, _)) => return establish(stream, false, key, &prologue(local_id, peer_id)),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(100))
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    bail!("session ended")
+}
+
 fn prologue(local_id: &str, peer_id: &str) -> Vec<u8> {
     let (first, second) = if local_id < peer_id {
         (local_id, peer_id)

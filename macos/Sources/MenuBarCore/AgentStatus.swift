@@ -23,7 +23,20 @@ public struct AgentStatus {
             pending.removeSubrange(...end)
             switch event {
             case "agent_start": text = "Starting · waiting for peer"
-            case "peer_unavailable": seekingPeer = true; text = "Waiting for the other Mac · reconnecting automatically"
+            case "peer_unavailable":
+                if let minutes = object["retry_minutes"] as? Int, minutes > 0 {
+                    seekingPeer = false
+                    text = "Waiting for the other Mac · retry every \(minutes) min"
+                } else {
+                    seekingPeer = true
+                    text = "Waiting for the other Mac · reconnecting automatically"
+                }
+            case "peer_listener_retry":
+                seekingPeer = false
+                text = "Incoming connection unavailable · retrying"
+            case "peer_listening":
+                seekingPeer = false
+                text = "Waiting for the other Mac · listening"
             case "session_suspended": text = "Session unavailable · waiting to resume"
             case "reconnecting": seekingPeer = true; text = "Connection interrupted · reconnecting automatically"
             case "recovery_waiting": text = "Transfer outcome uncertain · waiting for mouse arrival"

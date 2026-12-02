@@ -15,11 +15,11 @@ public final class AgentController {
 
     public init(executable: URL) { self.executable = executable }
 
-    public func arguments(config: URL, savedPair: Bool = false) -> [String] {
-        ["agent", "--config", config.path] + (savedPair ? ["--saved-pair-session"] : ["--seconds", "43200"]) + ["--execute"]
+    public func arguments(config: URL, savedPair: Bool = false, retryMinutes: Int = 30) -> [String] {
+        ["agent", "--config", config.path] + (savedPair ? ["--saved-pair-session", "--retry-minutes", String(retryMinutes)] : ["--seconds", "43200"]) + ["--execute"]
     }
 
-    public func start(config: URL, savedPair: Bool = false) throws {
+    public func start(config: URL, savedPair: Bool = false, retryMinutes: Int = 30) throws {
         guard !active else { throw NSError(domain: "SloppyMouse", code: 1) }
         status = AgentStatus()
         failure = nil
@@ -27,7 +27,7 @@ public final class AgentController {
         let child = Process()
         let stdout = Pipe(), stderr = Pipe()
         child.executableURL = executable
-        child.arguments = arguments(config: config, savedPair: savedPair)
+        child.arguments = arguments(config: config, savedPair: savedPair, retryMinutes: retryMinutes)
         let owner = savedPair ? Pipe() : nil
         child.standardInput = owner.map { $0 as Any } ?? FileHandle.nullDevice
         child.standardOutput = stdout

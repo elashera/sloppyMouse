@@ -62,6 +62,8 @@ Interrupted builds can leave a `.local/macos-install.lock` or `.local/macos-dev.
 
 On **each Mac**, choose **Connection Options → Reconnect at Login** once for the selected pair. If macOS asks for approval, allow sloppyMouse under **System Settings → General → Login Items**. The app opens after user login and reconnects to that pair, even when the Macs start at different times. This option also restores the connection when you reopen the app yourself. **Pause** persists across launches until you choose **Connect**. Turning off **Reconnect at Login** removes the login item.
 
+For a saved pair, the Mac that initiates the connection tries six times in quick succession, then searches every 30 minutes until the connection returns. The other Mac keeps listening. While paused, choose **Connection Options → Retry Interval While Away** on each Mac to select 5, 15, 30 or 60 minutes. To search immediately, choose **Pause** then **Connect** on the Mac showing the retry interval.
+
 Both Macs must be awake and logged in for a transfer. The saved credential authenticates the peer after every reconnect. Bonjour supplies an address after a network change. Neither a fixed IP nor the Mac’s network hardware address is required.
 
 

@@ -63,6 +63,9 @@ enum Command {
         /// Menu-bar saved pair: follow while the owning stdin pipe stays open and refresh the peer address on redial.
         #[arg(long, conflicts_with = "seconds")]
         saved_pair_session: bool,
+        /// Minutes between searches after six unsuccessful saved-pair attempts.
+        #[arg(long, requires = "saved_pair_session", value_parser = clap::value_parser!(u64).range(1..=60))]
+        retry_minutes: Option<u64>,
         /// Allow one guarded mouse switch per fresh authorized request.
         #[arg(long)]
         execute: bool,
@@ -203,14 +206,22 @@ fn run(command: Command) -> Result<()> {
         Command::Agent {
             config,
             saved_pair_session,
+            retry_minutes,
             execute,
             seconds,
         } => {
             if saved_pair_session {
                 #[cfg(unix)]
-                return agent::run_saved_pair(execute, &config);
+                return agent::run_saved_pair_with_interval(
+                    execute,
+                    &config,
+                    retry_minutes.unwrap_or(30),
+                );
                 #[cfg(not(unix))]
-                anyhow::bail!("saved pair sessions require macOS");
+                {
+                    let _ = retry_minutes;
+                    anyhow::bail!("saved pair sessions require macOS");
+                }
             } else {
                 let (c, binding) = agent_config::AgentConfig::load(&config)?;
                 agent::run(&c, &binding, execute, seconds)

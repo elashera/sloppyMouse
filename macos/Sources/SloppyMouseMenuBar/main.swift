@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var timer: Timer?
     private var statusRow: NSMenuItem!
     private var toggleRow: NSMenuItem!
+    private var retryRow: NSMenuItem!
     private var loginRow: NSMenuItem!
     private var configRow: NSMenuItem!
     private var pairingRow: NSMenuItem!
@@ -48,6 +49,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         optionsRow.isEnabled = true
         optionsRow.submenu = options
         loginRow = add("Reconnect at Login", action: #selector(toggleLogin), to: options)
+        retryRow = add("Retry Interval While Away", action: nil, to: options)
+        let retryMenu = NSMenu()
+        for minutes in PairingPreferences.retryIntervals {
+            add("\(minutes) minutes", action: #selector(setRetryInterval(_:)), to: retryMenu).tag = minutes
+        }
+        retryRow.submenu = retryMenu
         pairingRow = add("Change Mac…", action: #selector(openPairing), to: options)
         savedPairRow = add("Select Saved Pair", action: #selector(selectSavedPair), to: options)
         forgetPairRow = add("Forget Pair…", action: #selector(forgetSavedPair), to: options)
@@ -126,6 +133,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusRow.title = status == "Disabled" ? "Paused · Click Connect on both Macs" : String(status.prefix(100))
         toggleRow.title = agent.active || connection.pending ? "Pause" : "Connect"
         toggleRow.isEnabled = !quitting && !agent.stopping && (agent.active || connection.pending || (!pairing.workflowActive && !setup.busy))
+        retryRow.isEnabled = preferences.usesPair && !agent.active && !connection.pending
+        for entry in retryRow.submenu?.items ?? [] {
+            entry.state = entry.tag == preferences.retryMinutes ? .on : .off
+        }
         loginRow.state = preferences.loginPairSelected ? .on : .off
         loginRow.isEnabled = !quitting && preferences.usesPair && !setup.busy &&
             (agent.active || !pairing.workflowActive)
@@ -157,6 +168,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func selectSavedPair() { pairing.loadSaved(select: true) }
     @objc private func forgetSavedPair() { pairing.forget() }
+
+    @objc private func setRetryInterval(_ sender: NSMenuItem) {
+        preferences.retryMinutes = sender.tag
+        refresh()
+    }
 
     @objc private func toggleLogin() {
         configureLogin(!preferences.loginPairSelected)
@@ -220,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func startConnection(config: URL, savedPair: Bool = false) {
         guard !agent.active, !pairing.workflowActive, !setup.busy, !quitting else { return }
         pairing.followingWillStart()
-        do { try agent.start(config: config, savedPair: savedPair) }
+        do { try agent.start(config: config, savedPair: savedPair, retryMinutes: preferences.retryMinutes) }
         catch {
             pairing.followingDidStop("Could not connect · Check setup and permissions, then retry Connect")
             let alert = NSAlert()

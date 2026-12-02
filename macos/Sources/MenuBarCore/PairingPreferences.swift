@@ -5,6 +5,17 @@ public final class PairingPreferences {
     private let defaults: UserDefaults
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
+    public static let retryIntervals = [5, 15, 30, 60]
+    public var retryMinutes: Int {
+        get {
+            let value = defaults.integer(forKey: "peerRetryMinutes")
+            return Self.retryIntervals.contains(value) ? value : 30
+        }
+        set {
+            if Self.retryIntervals.contains(newValue) { defaults.set(newValue, forKey: "peerRetryMinutes") }
+        }
+    }
+
     public var profile: URL? { defaults.string(forKey: "pairedProfile").map { URL(fileURLWithPath: $0) } }
     public var usesPair: Bool { defaults.bool(forKey: "pairedProfileSelected") && profile != nil }
     public var config: URL? { defaults.string(forKey: "agentConfig").map { URL(fileURLWithPath: $0) } }

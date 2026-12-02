@@ -337,12 +337,46 @@ pub fn run(c: &AgentConfig, binding: &Config, execute: bool, seconds: u64) -> Re
 
 #[cfg(unix)]
 pub fn run_saved_pair(execute: bool, path: &std::path::Path) -> Result<()> {
+    run_saved_pair_with_interval(execute, path, 30)
+}
+
+#[cfg(unix)]
+pub fn run_saved_pair_with_interval(
+    execute: bool,
+    path: &std::path::Path,
+    retry_minutes: u64,
+) -> Result<()> {
     use std::os::fd::AsFd;
+    ensure!(
+        (1..=60).contains(&retry_minutes),
+        "retry interval must be 1 to 60 minutes"
+    );
     let pipe = std::io::stdin().as_fd().try_clone_to_owned()?.into();
     let session = SessionLifetime::owned(pipe)?;
     let profile = crate::pairing::ManagedSession::open(path)?;
     let (c, binding, key) = profile.settings();
-    run_session(&c, &binding, execute, session, key, Some(Box::new(profile)))
+    run_session(
+        &c,
+        &binding,
+        execute,
+        session,
+        key,
+        Some((Box::new(profile), retry_minutes)),
+    )
+}
+
+fn reconnect_delay(failures: u32, minutes: Option<u64>) -> Duration {
+    if failures >= 6
+        && let Some(minutes) = minutes
+    {
+        return Duration::from_secs(minutes * 60);
+    }
+    Duration::from_millis(match failures {
+        0 | 1 => 200,
+        2 => 400,
+        3 => 800,
+        _ => 1000,
+    })
 }
 
 fn run_session(
@@ -351,12 +385,13 @@ fn run_session(
     execute: bool,
     session: SessionLifetime,
     key: [u8; 32],
-    saved: Option<Box<dyn SavedSession>>,
+    saved: Option<(Box<dyn SavedSession>, u64)>,
 ) -> Result<()> {
     ensure!(
         cfg!(target_os = "macos"),
         "experimental follower currently supports macOS only"
     );
+    let (saved, retry_minutes) = saved.unzip();
     let started = Instant::now();
 
     let local = usize::from(binding.local_host > c.peer_host);
@@ -444,37 +479,67 @@ fn run_session(
         json!({"event":"agent_start","mode":"follow_on_connection","execute":execute,"host":binding.local_host,"protocol":3,"requires_fresh_baseline":true}),
     )?;
     let result = (|| -> Result<()> {
-        let mut retry_delay = Duration::from_millis(200);
+        let mut failures = 0u32;
         while session.active(Instant::now()) {
             runtime.refresh()?;
-            runtime.mouse.probe();
-            let mut link = match peer::connect_pair(
-                &binding.local_host,
-                &c.peer_host,
-                c.listen,
-                if let Some(saved) = &runtime.saved
-                    && local == 0
-                {
-                    saved.peer_address()?
-                } else {
-                    c.peer
-                },
-                &key,
-            ) {
-                Ok(link) => link,
-                Err(_) => {
-                    event(
-                        json!({"event":"peer_unavailable","reason":"authenticated_link_unavailable"}),
-                    )?;
-                    thread::sleep(retry_delay);
-                    retry_delay = (retry_delay * 2).min(Duration::from_secs(1));
-                    continue;
-                }
+            let saved_listener = runtime.saved.is_some() && local == 1;
+            let connection = if saved_listener {
+                let mut announced = false;
+                peer::listen_saved(&binding.local_host, &c.peer_host, c.listen, &key, || {
+                    if !announced {
+                        event(json!({"event":"peer_listening"}))?;
+                        announced = true;
+                    }
+                    runtime.observed.drain(&runtime.rx)?;
+                    Ok(session.active(Instant::now()))
+                })
+            } else {
+                let address = match &runtime.saved {
+                    Some(saved) => saved.peer_address()?,
+                    None => c.peer,
+                };
+                peer::connect_pair(&binding.local_host, &c.peer_host, c.listen, address, &key)
             };
-            let hello_bytes = match link.exchange(&serde_json::to_vec(&hello)?) {
-                Ok(bytes) => bytes,
+            let exchange = connection.and_then(|mut link| {
+                let bytes = match link.exchange(&serde_json::to_vec(&hello)?) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        runtime.interrupt("handshake_interrupted")?;
+                        return Err(error);
+                    }
+                };
+                Ok((link, bytes))
+            });
+            let (mut link, hello_bytes) = match exchange {
+                Ok(pair) => pair,
                 Err(_) => {
-                    runtime.interrupt("handshake_interrupted")?;
+                    failures = failures.saturating_add(1);
+                    let delay =
+                        reconnect_delay(failures, retry_minutes.filter(|_| !saved_listener));
+                    let slow = delay >= Duration::from_secs(60);
+                    if saved_listener {
+                        event(json!({"event":"peer_listener_retry"}))?;
+                    } else {
+                        event(
+                            json!({"event":"peer_unavailable","reason":"authenticated_link_unavailable",
+                            "retry_minutes":slow.then_some(delay.as_secs()/60)}),
+                        )?;
+                    }
+                    let deadline = Instant::now() + delay;
+                    let mut lookup_pending = slow;
+                    while session.active(Instant::now()) {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            break;
+                        }
+                        // Refresh Bonjour before the dial so DHCP changes need no extra retry interval.
+                        if lookup_pending && remaining <= Duration::from_secs(25) {
+                            event(json!({"event":"reconnecting"}))?;
+                            lookup_pending = false;
+                        }
+                        runtime.observed.drain(&runtime.rx)?;
+                        thread::sleep(remaining.min(Duration::from_millis(250)));
+                    }
                     continue;
                 }
             };
@@ -485,7 +550,8 @@ fn run_session(
                 )?;
             }
             hello.validate_peer(&remote)?;
-            retry_delay = Duration::from_millis(200);
+            failures = 0;
+            runtime.mouse.probe();
             if runtime
                 .remote_session
                 .as_ref()
@@ -799,6 +865,21 @@ impl Runtime {
 #[cfg(test)]
 mod presence_tests {
     use super::*;
+
+    #[test]
+    fn only_saved_dialer_slows_after_six_failures() {
+        for attempt in 1..6 {
+            assert!(reconnect_delay(attempt, Some(30)) <= Duration::from_secs(1));
+        }
+        for attempt in [6, 7, u32::MAX] {
+            assert_eq!(
+                reconnect_delay(attempt, Some(30)),
+                Duration::from_secs(1800)
+            );
+            assert_eq!(reconnect_delay(attempt, Some(5)), Duration::from_secs(300));
+            assert_eq!(reconnect_delay(attempt, None), Duration::from_secs(1));
+        }
+    }
 
     #[cfg(unix)]
     #[test]

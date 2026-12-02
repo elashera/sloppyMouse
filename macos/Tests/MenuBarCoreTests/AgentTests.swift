@@ -2,6 +2,32 @@ import XCTest
 @testable import MenuBarCore
 
 final class AgentTests: XCTestCase {
+    func testLongRetrySuspendsBonjourUntilNextSearch() {
+        var status = AgentStatus()
+        func feed(_ event: String) { status.consume(Data((event + "\n").utf8)) }
+        feed(#"{"event":"reconnecting"}"#)
+        feed(#"{"event":"peer_unavailable","retry_minutes":30}"#)
+        XCTAssertFalse(status.seekingPeer)
+        XCTAssertTrue(status.text.contains("30 min"))
+        feed(#"{"event":"reconnecting"}"#)
+        XCTAssertTrue(status.seekingPeer)
+        feed(#"{"event":"peer_listening"}"#)
+        XCTAssertFalse(status.seekingPeer)
+    }
+
+    func testSavedPairRetryPreferenceReachesAgentOnRelaunch() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PairingPreferences(defaults: defaults)
+        XCTAssertEqual(preferences.retryMinutes, 30)
+        preferences.retryMinutes = 15
+        let restored = PairingPreferences(defaults: defaults)
+        let url = URL(fileURLWithPath: "/sample")
+        let args = AgentController(executable: url).arguments(config: url, savedPair: true, retryMinutes: restored.retryMinutes)
+        XCTAssertEqual(args, ["agent", "--config", url.path, "--saved-pair-session", "--retry-minutes", "15", "--execute"])
+    }
+
     func testStatusRequiresArrivalNotWrite() {
         var status = AgentStatus()
         XCTAssertEqual(status.text, "Disabled")
