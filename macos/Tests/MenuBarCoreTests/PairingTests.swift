@@ -85,6 +85,31 @@ final class PairingTests: XCTestCase {
         XCTAssertTrue(PairingValidation.endpoint("192.168.1.5:24873"))
     }
 
+    func testResolvedAddressesSkipIPv6AndMismatchedIPv4() {
+        func ipv4(_ address: String, port: UInt16) -> Data {
+            var value = sockaddr_in()
+            value.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            value.sin_family = sa_family_t(AF_INET)
+            value.sin_port = port.bigEndian
+            inet_pton(AF_INET, address, &value.sin_addr)
+            return withUnsafeBytes(of: &value) { Data($0) }
+        }
+        var v6 = sockaddr_in6()
+        v6.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        v6.sin6_family = sa_family_t(AF_INET6)
+        v6.sin6_port = UInt16(24873).bigEndian
+        inet_pton(AF_INET6, "fe80::1", &v6.sin6_addr)
+        let ipv6 = withUnsafeBytes(of: &v6) { Data($0) }
+        // NetService reports each address separately, so IPv6 alone is "not yet", not an endpoint.
+        XCTAssertNil(PairingValidation.ipv4Endpoint(addresses: [ipv6], port: 24873))
+        XCTAssertEqual(PairingValidation.ipv4Endpoint(addresses: [ipv6, ipv4("192.168.1.5", port: 24873)],
+                                                      port: 24873), "192.168.1.5:24873")
+        XCTAssertNil(PairingValidation.ipv4Endpoint(addresses: [ipv4("192.168.1.5", port: 24874)], port: 24873))
+        XCTAssertNil(PairingValidation.ipv4Endpoint(addresses: [ipv4("192.168.1.5", port: 24873).prefix(8)],
+                                                    port: 24873))
+        XCTAssertNil(PairingValidation.ipv4Endpoint(addresses: [ipv4("224.0.0.1", port: 24873)], port: 24873))
+    }
+
     func testBoundedStreamingAndStrictShapes() throws {
         var parser = PairingEventStream(store: store)
         let data = try frame(profileObject())

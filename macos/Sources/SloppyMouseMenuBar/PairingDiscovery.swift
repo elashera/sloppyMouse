@@ -183,18 +183,10 @@ final class PairingDiscovery: NSObject, NetServiceBrowserDelegate, NetServiceDel
         guard (1...65535).contains(sender.port), expectedPort == nil || sender.port == expectedPort else {
             finishResolution(.failure(PairingError.invalidOutput)); return
         }
-        for data in sender.addresses ?? [] {
-            guard data.count >= MemoryLayout<sockaddr_in>.size else { continue }
-            var address = data.withUnsafeBytes { $0.loadUnaligned(as: sockaddr_in.self) }
-            guard Int32(address.sin_family) == AF_INET else { continue }
-            let port = Int(UInt16(bigEndian: address.sin_port))
-            guard port == sender.port else { continue }
-            var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-            guard inet_ntop(AF_INET, &address.sin_addr, &buffer, socklen_t(buffer.count)) != nil else { continue }
-            let endpoint = "\(String(cString: buffer)):\(port)"
-            if PairingValidation.endpoint(endpoint) { finishResolution(.success(endpoint)); return }
+        // This fires once per discovered address; IPv6 may arrive first, so wait for IPv4 or the timeout.
+        if let endpoint = PairingValidation.ipv4Endpoint(addresses: sender.addresses ?? [], port: sender.port) {
+            finishResolution(.success(endpoint))
         }
-        finishResolution(.failure(PairingError.invalidOutput))
     }
 
     func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {

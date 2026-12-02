@@ -78,6 +78,20 @@ public enum PairingValidation {
         return first != 0 && first < 224 && parts[0] != "255.255.255.255"
     }
 
+    /// First valid IPv4 `a.b.c.d:port` among resolved sockaddr values whose port matches `port`.
+    public static func ipv4Endpoint(addresses: [Data], port: Int) -> String? {
+        for data in addresses {
+            guard data.count >= MemoryLayout<sockaddr_in>.size else { continue }
+            var address = data.withUnsafeBytes { $0.loadUnaligned(as: sockaddr_in.self) }
+            guard Int32(address.sin_family) == AF_INET, Int(UInt16(bigEndian: address.sin_port)) == port else { continue }
+            var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+            guard inet_ntop(AF_INET, &address.sin_addr, &buffer, socklen_t(buffer.count)) != nil else { continue }
+            let endpoint = "\(String(cString: buffer)):\(port)"
+            if self.endpoint(endpoint) { return endpoint }
+        }
+        return nil
+    }
+
     public static func profile(_ url: URL, store: URL) -> Bool {
         url.isFileURL && url.path.hasPrefix("/") && url == url.standardizedFileURL &&
             url.deletingLastPathComponent().standardizedFileURL == store.standardizedFileURL &&
